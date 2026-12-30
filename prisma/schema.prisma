@@ -1,0 +1,511 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1. ORGANIZATION, BRANCHES, RBAC & SESSIONS
+// ==========================================
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  regNumber String?
+  vatNumber String?
+  email     String?
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branches Branch[]
+}
+
+model Branch {
+  id        String    @id @default(cuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  code      String    @unique
+  address   String?
+  phone     String?
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  users          User[]
+  employees      Employee[]
+  subcontractors Subcontractor[]
+  clients        Client[]
+  sites          Site[]
+  shifts         Shift[]
+  events         Event[]
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // ADMIN, MANAGER, OPERATOR, FINANCE, HR
+  description String?
+  permissions String   // JSON array of granular permission strings
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  username     String    @unique
+  email        String    @unique
+  fullName     String
+  passwordHash String
+  roleId       String
+  role         Role      @relation(fields: [roleId], references: [id])
+  branchId     String?
+  branch       Branch?   @relation(fields: [branchId], references: [id])
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions  Session[]
+  auditLogs AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String   // CREATE, UPDATE, DELETE, LOGIN, LOGOUT, APPROVE, FINALIZE
+  entityType String
+  entityId   String?
+  details    String?  // JSON payload
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ==========================================
+// 2. WORKFORCE, DOCUMENTS & HOLIDAYS
+// ==========================================
+
+model GuardGroup {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  createdAt   DateTime   @default(now())
+  employees   Employee[]
+}
+
+model Employee {
+  id               String      @id @default(cuid())
+  pin              String      @unique
+  branchId         String
+  branch           Branch      @relation(fields: [branchId], references: [id])
+  guardGroupId     String?
+  guardGroup       GuardGroup? @relation(fields: [guardGroupId], references: [id])
+  forename         String
+  middlename       String?
+  surname          String
+  email            String?
+  contact          String
+  postcode         String?
+  address          String?
+  employmentType   String      @default("Operational") // Operational, Non-operational
+  staffType        String      @default("Security Officer")
+  siaNumber        String?
+  siaType          String?     // Door Supervision, Security Guarding, CCTV
+  siaExpiry        DateTime?
+  payRate          Float       @default(12.5)
+  status           String      @default("Active") // Active, Dormant, Terminated
+  vettingStatus    String      @default("Verified")
+  deletedAt        DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  documents       EmployeeDocument[]
+  holidayRequests HolidayRequest[]
+  shifts          Shift[]
+  attendance      Attendance[]
+  payrollItems    PayrollItem[]
+  advancePayments AdvancePayment[]
+
+  @@index([branchId, status])
+  @@index([siaExpiry])
+}
+
+model EmployeeDocument {
+  id           String    @id @default(cuid())
+  employeeId   String
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  docType      String    // SIA, VISA, PASSPORT, SHARECODE, TRAINING, QUALIFICATION
+  docNumber    String?
+  subType      String?
+  issueDate    DateTime?
+  expiryDate   DateTime?
+  filePath     String?
+  verified     Boolean   @default(false)
+  verifiedAt   DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([docType, expiryDate])
+}
+
+model HolidayRequest {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  startDate  DateTime
+  endDate    DateTime
+  days       Float
+  reason     String?
+  status     String    @default("Pending") // Pending, Approved, Rejected
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([employeeId, status])
+}
+
+// ==========================================
+// 3. SUBCONTRACTORS
+// ==========================================
+
+model Subcontractor {
+  id          String    @id @default(cuid())
+  branchId    String
+  branch      Branch    @relation(fields: [branchId], references: [id])
+  companyName String
+  contactName String?
+  phone       String?
+  email       String?
+  address     String?
+  status      String    @default("Active") // Active, Dormant
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  staff SubcontractorEmployee[]
+}
+
+model SubcontractorEmployee {
+  id              String        @id @default(cuid())
+  subcontractorId String
+  subcontractor   Subcontractor @relation(fields: [subcontractorId], references: [id], onDelete: Cascade)
+  forename        String
+  surname         String
+  contact         String?
+  siaNumber       String?
+  siaType         String?
+  siaExpiry       DateTime?
+  approved        Boolean       @default(false)
+  status          String        @default("Active") // Active, Dormant
+  deletedAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  shifts Shift[]
+}
+
+// ==========================================
+// 4. CLIENTS & SITES
+// ==========================================
+
+model Client {
+  id           String    @id @default(cuid())
+  branchId     String
+  branch       Branch    @relation(fields: [branchId], references: [id])
+  code         String    @unique
+  name         String
+  contactName  String?
+  phone        String?
+  fax          String?
+  email        String?
+  address      String?
+  billingEmail String?
+  vatRate      Float     @default(20)
+  notes        String?
+  status       String    @default("Active")
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sites    Site[]
+  shifts   Shift[]
+  invoices Invoice[]
+}
+
+model Site {
+  id           String    @id @default(cuid())
+  branchId     String
+  branch       Branch    @relation(fields: [branchId], references: [id])
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sin          String    @unique
+  siteGroup    String?
+  name         String
+  address      String?
+  postcode     String?
+  contactName  String?
+  contactPhone String?
+  requirements String?
+  instructions String?
+  defaultPay   Float     @default(12.5)
+  defaultBill  Float     @default(18.0)
+  status       String    @default("Active") // Active, Dormant
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  shifts Shift[]
+  events Event[]
+
+  @@index([clientId, status])
+}
+
+// ==========================================
+// 5. ROSTER, SHIFTS, ATTENDANCE & CHECK CALLS
+// ==========================================
+
+model Shift {
+  id                      String                 @id @default(cuid())
+  branchId                String
+  branch                  Branch                 @relation(fields: [branchId], references: [id])
+  clientId                String
+  client                  Client                 @relation(fields: [clientId], references: [id])
+  siteId                  String
+  site                    Site                   @relation(fields: [siteId], references: [id])
+  employeeId              String?
+  employee                Employee?              @relation(fields: [employeeId], references: [id])
+  subcontractorEmployeeId String?
+  subcontractorEmployee   SubcontractorEmployee? @relation(fields: [subcontractorEmployeeId], references: [id])
+
+  dutyType                String                 @default("Static Guarding")
+  shiftDate               DateTime
+  startTime               String                 // HH:mm
+  endTime                 String                 // HH:mm
+  hours                   Float
+  breakMinutes            Int                    @default(0)
+
+  // Separate Payable & Billable financials
+  payableRateType         String                 @default("Hourly")
+  payableAmount           Float                  @default(0)
+  payableExpenses         Float                  @default(0)
+  billableRateType        String                 @default("Hourly")
+  billableAmount          Float                  @default(0)
+  billableExpenses        Float                  @default(0)
+  penaltyDeduction        Float                  @default(0)
+
+  checkCallIntervalMins   Int                    @default(60)
+  isUnpaid                Boolean                @default(false)
+  isTraining              Boolean                @default(false)
+  status                  String                 @default("Unconfirmed") // Unconfirmed, Confirmed, InProgress, Completed, Cancelled
+  poStatus                String?
+  comments                String?
+  instructions            String?
+  deletedAt               DateTime?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  attendance Attendance?
+  checkCalls CheckCall[]
+
+  @@index([branchId, shiftDate])
+  @@index([employeeId, shiftDate])
+  @@index([siteId, shiftDate])
+}
+
+model Attendance {
+  id           String    @id @default(cuid())
+  shiftId      String    @unique
+  shift        Shift     @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  employeeId   String
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  bookOnTime   DateTime?
+  bookOffTime  DateTime?
+  bookOnGps    String?
+  bookOffGps   String?
+  workedHours  Float?
+  verified     Boolean   @default(false)
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model CheckCall {
+  id            String    @id @default(cuid())
+  shiftId       String
+  shift         Shift     @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  scheduledTime DateTime
+  completedTime DateTime?
+  status        String    @default("Scheduled") // Scheduled, Completed, Missed, Escalated
+  notes         String?
+  escalatedTo   String?
+  createdAt     DateTime  @default(now())
+
+  @@index([shiftId, status])
+}
+
+// ==========================================
+// 6. EVENTS & CALLOUTS
+// ==========================================
+
+model Event {
+  id             String    @id @default(cuid())
+  branchId       String
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  siteId         String?
+  site           Site?     @relation(fields: [siteId], references: [id])
+  eventDate      DateTime
+  eventType      String    // Incident, Alarm, Callout, LateBookOn, MissedCheckCall
+  isCallout      Boolean   @default(false)
+  subjectName    String?
+  description    String
+  attachmentPath String?
+  status         String    @default("Open") // Open, Investigating, Resolved, Closed
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([branchId, eventDate])
+}
+
+// ==========================================
+// 7. FINANCE — INVOICING & PAYROLL
+// ==========================================
+
+model Invoice {
+  id            String    @id @default(cuid())
+  invoiceNumber String    @unique
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id])
+  issueDate     DateTime  @default(now())
+  dueDate       DateTime
+  subtotal      Float     @default(0)
+  taxAmount     Float     @default(0)
+  discount      Float     @default(0)
+  totalAmount   Float     @default(0)
+  paidAmount    Float     @default(0)
+  status        String    @default("Draft") // Draft, Sent, Partial, Paid, Overdue, Cancelled
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  items       InvoiceItem[]
+  payments    ClientPayment[]
+  creditNotes CreditNote[]
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Float   @default(1)
+  unitPrice   Float   @default(0)
+  expenses    Float   @default(0)
+  lineTotal   Float   @default(0)
+}
+
+model ClientPayment {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount      Float
+  paymentDate DateTime @default(now())
+  method      String   @default("Bank Transfer")
+  reference   String?
+  createdAt   DateTime @default(now())
+}
+
+model CreditNote {
+  id          String   @id @default(cuid())
+  creditNo    String   @unique
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount      Float
+  reason      String
+  issuedDate  DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model Payroll {
+  id          String    @id @default(cuid())
+  periodLabel String    // e.g. "Aug 2026"
+  periodStart DateTime
+  periodEnd   DateTime
+  totalNet    Float     @default(0)
+  status      String    @default("Draft") // Draft, Finalized, Paid (Finalized is immutable)
+  finalizedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  items PayrollItem[]
+}
+
+model PayrollItem {
+  id             String    @id @default(cuid())
+  payrollId      String
+  payroll        Payroll   @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       Employee  @relation(fields: [employeeId], references: [id])
+  regularHours   Float     @default(0)
+  overtimeHours  Float     @default(0)
+  grossWage      Float     @default(0)
+  expenses       Float     @default(0)
+  penalties      Float     @default(0)
+  advances       Float     @default(0)
+  otherDeduction Float     @default(0)
+  netSalary      Float     @default(0)
+  paymentStatus  String    @default("Pending") // Pending, Paid
+  paymentDate    DateTime?
+  paymentRef     String?
+}
+
+model AdvancePayment {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  amount      Float
+  issuedDate  DateTime @default(now())
+  reason      String?
+  status      String   @default("Outstanding") // Outstanding, Deducted
+  createdAt   DateTime @default(now())
+}
+
+// ==========================================
+// 8. MASTER SETTINGS
+// ==========================================
+
+model MasterSetting {
+  id        String   @id @default(cuid())
+  category  String   // STAFF_TYPE, QUALIFICATION, DUTY_TYPE, TRAINING_TYPE, EMPLOYMENT_CATEGORY, AVAILABILITY
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([category, name])
+}
