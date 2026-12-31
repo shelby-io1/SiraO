@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Bell, Plus, Search, Trash2, CheckCircle2, X } from 'lucide-react'
+import { Bell, Plus, Search, Trash2, CheckCircle2, X, Paperclip } from 'lucide-react'
 
 interface EventsModuleProps {
   activeSubTab: string
@@ -15,6 +15,7 @@ interface EventRecord {
   isCallout: boolean
   subjectName: string | null
   description: string
+  attachmentPath?: string | null
   status: string
   site?: { id: string; name: string } | null
 }
@@ -32,6 +33,7 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
   const [form, setForm] = useState({
     siteId: '',
     eventType: isCalloutMode ? 'Callout' : 'Incident',
@@ -72,6 +74,16 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
     e.preventDefault()
     setSaving(true)
     try {
+      let attachmentPath: string | null = null
+      if (attachmentFile) {
+        const fd = new FormData()
+        fd.append('file', attachmentFile)
+        const upRes = await fetch('/api/uploads', { method: 'POST', body: fd })
+        if (upRes.ok) {
+          const upData = await upRes.json()
+          attachmentPath = upData.filePath || null
+        }
+      }
       const res = await fetch('/api/events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -79,10 +91,12 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
           ...form,
           isCallout: isCalloutMode,
           eventType: isCalloutMode ? 'Callout' : form.eventType,
+          attachmentPath,
         }),
       })
       if (res.ok) {
         setShowCreate(false)
+        setAttachmentFile(null)
         setForm({ siteId: '', eventType: isCalloutMode ? 'Callout' : 'Incident', subjectName: '', description: '', status: 'Open' })
         fetchEvents()
       }
@@ -181,7 +195,19 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
                     <td className="py-3 px-4 font-medium text-slate-900">{ev.eventType}</td>
                     <td className="py-3 px-4 text-slate-700">{ev.site?.name || 'General'}</td>
                     <td className="py-3 px-4 text-slate-600">{ev.subjectName || '—'}</td>
-                    <td className="py-3 px-4 text-slate-700 max-w-sm">{ev.description}</td>
+                    <td className="py-3 px-4 text-slate-700 max-w-sm">
+                      <div>{ev.description}</div>
+                      {ev.attachmentPath && (
+                        <a
+                          href={`/api/uploads/${ev.attachmentPath.split('/').pop()}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:underline mt-1"
+                        >
+                          <Paperclip className="w-3 h-3" /> View Attachment
+                        </a>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       <select
                         value={ev.status}
@@ -272,6 +298,15 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   placeholder="Describe the incident, response action, and outcome..."
                   className="w-full p-3 text-sm border rounded-lg"
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-xs font-medium text-slate-700">Attachment (Optional — PDF/Image/DOC)</label>
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+                  onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-200 file:bg-slate-50 file:text-xs file:font-medium hover:file:bg-slate-100"
                 />
               </div>
             </div>

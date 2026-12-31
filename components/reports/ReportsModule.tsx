@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Download,
   FileDown,
+  FileSpreadsheet,
   RefreshCw,
   Users,
   FileText,
@@ -23,7 +24,12 @@ import {
   X,
 } from 'lucide-react'
 import { REPORT_CATEGORIES, type ReportItemDef, type ReportCategoryDef } from '@/lib/reportCatalog'
-import { exportReportCsv, exportReportPdf, type ExportCompanyInfo } from '@/lib/reportExport'
+import {
+  exportReportCsv,
+  exportReportExcel,
+  exportReportPdf,
+  type ExportCompanyInfo,
+} from '@/lib/reportExport'
 
 interface FilterOption {
   id: string
@@ -74,15 +80,17 @@ export default function ReportsModule() {
   // Report viewer state
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [branchId, setBranchId] = useState('')
   const [clientId, setClientId] = useState('')
   const [siteId, setSiteId] = useState('')
   const [employeeId, setEmployeeId] = useState('')
   const [filterMeta, setFilterMeta] = useState<{
     company: ExportCompanyInfo | null
+    branches: FilterOption[]
     clients: FilterOption[]
     sites: FilterOption[]
     employees: FilterOption[]
-  }>({ company: null, clients: [], sites: [], employees: [] })
+  }>({ company: null, branches: [], clients: [], sites: [], employees: [] })
 
   const [columns, setColumns] = useState<string[]>([])
   const [rows, setRows] = useState<string[][]>([])
@@ -98,6 +106,7 @@ export default function ReportsModule() {
         if (d) {
           setFilterMeta({
             company: d.company || null,
+            branches: d.branches || [],
             clients: d.clients || [],
             sites: d.sites || [],
             employees: d.employees || [],
@@ -114,6 +123,7 @@ export default function ReportsModule() {
       const qs = new URLSearchParams({ type: activeSelection.report.id })
       if (dateFrom) qs.set('dateFrom', dateFrom)
       if (dateTo) qs.set('dateTo', dateTo)
+      if (branchId) qs.set('branchId', branchId)
       if (clientId) qs.set('clientId', clientId)
       if (siteId) qs.set('siteId', siteId)
       if (employeeId) qs.set('employeeId', employeeId)
@@ -128,7 +138,7 @@ export default function ReportsModule() {
     } finally {
       setLoading(false)
     }
-  }, [activeSelection, dateFrom, dateTo, clientId, siteId, employeeId])
+  }, [activeSelection, dateFrom, dateTo, branchId, clientId, siteId, employeeId])
 
   useEffect(() => {
     if (activeSelection) {
@@ -212,6 +222,12 @@ export default function ReportsModule() {
     exportReportCsv(payload)
   }
 
+  const exportExcel = async () => {
+    const payload = buildExportPayload()
+    if (!payload) return
+    await exportReportExcel(payload)
+  }
+
   const exportPdf = async () => {
     const payload = buildExportPayload()
     if (!payload) return
@@ -228,7 +244,7 @@ export default function ReportsModule() {
   // =========================================================================
   if (activeSelection) {
     const { category, report } = activeSelection
-    const hasActiveFilters = Boolean(dateFrom || dateTo || clientId || siteId || employeeId)
+    const hasActiveFilters = Boolean(dateFrom || dateTo || branchId || clientId || siteId || employeeId)
 
     return (
       <div className="space-y-5">
@@ -268,6 +284,15 @@ export default function ReportsModule() {
             </button>
             <button
               type="button"
+              onClick={exportExcel}
+              disabled={rows.length === 0}
+              className="erp-btn-secondary h-9 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+              Export Excel
+            </button>
+            <button
+              type="button"
               onClick={exportPdf}
               disabled={rows.length === 0 || exportingPdf}
               className="erp-btn-primary h-9 disabled:opacity-50"
@@ -284,6 +309,23 @@ export default function ReportsModule() {
           report.supportsSiteFilter ||
           report.supportsEmployeeFilter) && (
           <div className="erp-card p-4 flex flex-wrap items-end gap-3">
+            {filterMeta.branches.length > 0 && (
+              <div className="space-y-1 min-w-[160px]">
+                <label className="text-[11px] font-medium text-slate-500">Branch</label>
+                <select
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+                >
+                  <option value="">All Branches</option>
+                  {filterMeta.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {report.supportsDateRange && (
               <>
                 <div className="space-y-1">
@@ -367,6 +409,7 @@ export default function ReportsModule() {
                 onClick={() => {
                   setDateFrom('')
                   setDateTo('')
+                  setBranchId('')
                   setClientId('')
                   setSiteId('')
                   setEmployeeId('')

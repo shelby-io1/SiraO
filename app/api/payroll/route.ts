@@ -55,6 +55,16 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const periodStartDate = new Date(`${periodStart}T00:00:00.000Z`)
+    const periodEndDate = new Date(`${periodEnd}T23:59:59.999Z`)
+    const periodDays = Math.max(
+      1,
+      Math.round((periodEndDate.getTime() - periodStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1
+    )
+    // Overtime threshold: pro-rated at 48 hours per 7-day week (minimum 48h)
+    const overtimeThreshold = Math.round(((48 * periodDays) / 7) * 100) / 100
+    const overtimeMultiplier = 1.5
+
     const employeeIds = Array.from(new Set(shifts.map((s) => s.employeeId!)))
     const advances = await prisma.advancePayment.findMany({
       where: { employeeId: { in: employeeIds }, status: 'Outstanding' },
@@ -62,8 +72,15 @@ export async function POST(req: NextRequest) {
 
     const items = employeeIds.map((empId) => {
       const empShifts = shifts.filter((s) => s.employeeId === empId)
-      const regularHours = Math.round(empShifts.reduce((sum, s) => sum + s.hours, 0) * 100) / 100
-      const grossWage = Math.round(empShifts.reduce((sum, s) => sum + s.hours * s.payableAmount, 0) * 100) / 100
+      const totalHours = Math.round(empShifts.reduce((sum, s) => sum + s.hours, 0) * 100) / 100
+      const baseGross = empShifts.reduce((sum, s) => sum + s.hours * s.payableAmount, 0)
+      const avgRate = totalHours > 0 ? baseGross / totalHours : 0
+      const regularHours = Math.round(Math.min(totalHours, overtimeThreshold) * 100) / 100
+      const overtimeHours = Math.round(Math.max(0, totalHours - overtimeThreshold) * 100) / 100
+      const grossWage =
+        Math.round(
+          (regularHours * avgRate + overtimeHours * avgRate * overtimeMultiplier) * 100
+        ) / 100
       const expenses = Math.round(empShifts.reduce((sum, s) => sum + s.payableExpenses, 0) * 100) / 100
       const penalties = Math.round(empShifts.reduce((sum, s) => sum + s.penaltyDeduction, 0) * 100) / 100
       const empAdvances = Math.round(
@@ -76,7 +93,7 @@ export async function POST(req: NextRequest) {
       return {
         employeeId: empId,
         regularHours,
-        overtimeHours: 0,
+        overtimeHours,
         grossWage,
         expenses,
         penalties,

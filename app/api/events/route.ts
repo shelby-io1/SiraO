@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth('events:read')
@@ -10,8 +11,10 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const isCalloutParam = searchParams.get('isCallout')
   const search = (searchParams.get('search') || '').trim().toLowerCase()
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
 
   const where: Record<string, unknown> = {}
+  if (branchScope) where.branchId = branchScope
   if (isCalloutParam === 'true') where.isCallout = true
   if (isCalloutParam === 'false') where.isCallout = false
 
@@ -63,6 +66,7 @@ export async function POST(req: NextRequest) {
         eventType: body.eventType || (body.isCallout ? 'Callout' : 'Incident'),
         isCallout: Boolean(body.isCallout),
         subjectName: body.subjectName ? String(body.subjectName).trim() : null,
+        attachmentPath: body.attachmentPath ? String(body.attachmentPath).trim() : null,
         description,
         status: body.status || 'Open',
       },

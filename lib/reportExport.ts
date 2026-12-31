@@ -627,3 +627,168 @@ export async function exportInvoicePdf(payload: ExportInvoicePayload): Promise<v
 
   doc.save(`invoice-${sanitizeFilename(payload.invoiceNumber)}.pdf`)
 }
+
+// =============================================================================
+// STRUCTURED EXCEL (.xlsx) EXPORT (Matches SiraO Sheet Format)
+// =============================================================================
+export async function exportReportExcel(payload: ExportReportPayload): Promise<void> {
+  const XLSX = await import('xlsx')
+  const { reportId, reportCode, reportTitle, columns, rows, summary, company, filters } = payload
+  const colCount = Math.max(columns.length, 4)
+
+  const companyName = company?.name?.trim() || 'SiraO Security Operations Ltd'
+  const companyAddress = company?.address?.trim() || ''
+  const companyBanner = companyAddress
+    ? `${companyName} : ${companyName} ${companyAddress}`
+    : companyName
+
+  const titleLine = `${reportTitle.toUpperCase()} (${reportCode.toUpperCase()})`
+  const metaRow = new Array<string>(colCount).fill('')
+  metaRow[0] = `CID: ${filters?.clientCode || (filters?.clientName ? 'Selected' : 'All')}`
+  metaRow[Math.min(2, colCount - 1)] = `Client Name: ${filters?.clientName || 'All Clients'}`
+  if (colCount >= 6) {
+    metaRow[5] = `Site Group Name: ${filters?.siteGroup || filters?.siteName || ''}`
+  }
+
+  const periodParts: string[] = []
+  if (filters?.dateFrom || filters?.dateTo) {
+    periodParts.push(`Period: ${filters?.dateFrom || 'Start'} to ${filters?.dateTo || 'Present'}`)
+  }
+  if (filters?.employeeName) periodParts.push(`Employee: ${filters.employeeName}`)
+  periodParts.push(`Generated: ${formatGeneratedTimestamp()}`)
+
+  const aoa: (string | number)[][] = [
+    padRow([companyBanner], colCount),
+    padRow([titleLine], colCount),
+    metaRow,
+    padRow(periodParts, colCount),
+    new Array<string>(colCount).fill(''),
+    columns.map((c) => c.toUpperCase()),
+    ...rows.map((r) => padRow(r.map(cleanCellValue), colCount)),
+    new Array<string>(colCount).fill(''),
+  ]
+
+  const effectiveSummary: ExportSummaryStat[] =
+    summary.length > 0 ? summary : [{ label: 'Total Records', value: String(rows.length) }]
+  for (const stat of effectiveSummary) {
+    const sRow = new Array<string>(colCount).fill('')
+    sRow[Math.max(0, colCount - 2)] = stat.label
+    sRow[Math.max(1, colCount - 1)] = stat.value
+    aoa.push(sRow)
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa)
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
+    { s: { r: 3, c: 0 }, e: { r: 3, c: colCount - 1 } },
+  ]
+  ws['!cols'] = columns.map((col) => ({ wch: Math.max(14, Math.min(34, col.length + 8)) }))
+
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, 'Report')
+  XLSX.writeFile(wb, `sirao-${sanitizeFilename(reportId)}-${new Date().toISOString().slice(0, 10)}.xlsx`)
+}
+
+// =============================================================================
+// INDIVIDUAL EMPLOYEE PAYSLIP PDF EXPORT
+// =============================================================================
+export interface ExportPayslipPayload {
+  periodLabel: string
+  periodStart: string
+  periodEnd: string
+  employeeName: string
+  employeePin: string
+  regularHours: number
+  overtimeHours: number
+  grossWage: number
+  expenses: number
+  penalties: number
+  advances: number
+  otherDeduction: number
+  netSalary: number
+  paymentStatus: string
+  paymentRef?: string | null
+  company?: ExportCompanyInfo | null
+}
+
+export async function exportPayslipPdf(payload: ExportPayslipPayload): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ])
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const margin = 14
+  const contentWidth = pageWidth - margin * 2
+  const companyName = payload.company?.name?.trim() || 'SiraO Security Operations Ltd'
+
+  doc.setFillColor(15, 23, 42)
+  doc.rect(0, 0, pageWidth, 24, 'F')
+  doc.setFillColor(15, 118, 110)
+  doc.rect(0, 24, pageWidth, 1.5, 'F')
+
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(13.5)
+  doc.text(companyName, margin, 11)
+  doc.setFontSize(13)
+  doc.text('PAYSLIP', pageWidth - margin, 11, { align: 'right' })
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.5)
+  doc.setTextColor(153, 246, 228)
+  doc.text(payload.periodLabel, pageWidth - margin, 17, { align: 'right' })
+
+  doc.setFillColor(248, 250, 252)
+  doc.setDrawColor(226, 232, 240)
+  doc.roundedRect(margin, 32, contentWidth, 18, 1.5, 1.5, 'FD')
+  doc.setTextColor(15, 23, 42)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(10.5)
+  doc.text(payload.employeeName, margin + 4, 39.5)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8)
+  doc.setTextColor(71, 85, 105)
+  doc.text(`PIN: ${payload.employeePin}`, margin + 4, 45.5)
+  doc.text(`Period: ${payload.periodStart.slice(0, 10)} to ${payload.periodEnd.slice(0, 10)}`, pageWidth - margin - 4, 39.5, { align: 'right' })
+  doc.text(
+    `Status: ${payload.paymentStatus}${payload.paymentRef ? ` (${payload.paymentRef})` : ''}`,
+    pageWidth - margin - 4,
+    45.5,
+    { align: 'right' }
+  )
+
+  autoTable(doc, {
+    startY: 56,
+    margin: { left: margin, right: margin },
+    head: [['ITEM', 'HOURS / QTY', 'AMOUNT (£)']],
+    body: [
+      ['Regular Hours', `${payload.regularHours.toFixed(2)}h`, '—'],
+      ['Overtime Hours (1.5×)', `${payload.overtimeHours.toFixed(2)}h`, '—'],
+      ['Gross Wage (incl. Overtime)', '—', `£${payload.grossWage.toFixed(2)}`],
+      ['Expenses Reimbursement', '—', `£${payload.expenses.toFixed(2)}`],
+      ['Penalties / Deductions', '—', `-£${payload.penalties.toFixed(2)}`],
+      ['Salary Advances Deducted', '—', `-£${payload.advances.toFixed(2)}`],
+      ['Other Deductions', '—', `-£${payload.otherDeduction.toFixed(2)}`],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8 },
+    styles: { fontSize: 8.8, cellPadding: 3 },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } },
+  })
+
+  const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 120
+  doc.setFillColor(15, 23, 42)
+  doc.roundedRect(pageWidth - margin - 74, finalY + 6, 74, 13, 1.5, 1.5, 'F')
+  doc.setTextColor(153, 246, 228)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(8)
+  doc.text('NET PAY', pageWidth - margin - 70, finalY + 14)
+  doc.setTextColor(255, 255, 255)
+  doc.setFontSize(12)
+  doc.text(`£${payload.netSalary.toFixed(2)}`, pageWidth - margin - 4, finalY + 14.5, { align: 'right' })
+
+  doc.save(`payslip-${sanitizeFilename(payload.employeePin)}-${sanitizeFilename(payload.periodLabel)}.pdf`)
+}

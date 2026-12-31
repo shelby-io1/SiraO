@@ -16,6 +16,7 @@ import {
   X,
   Users,
 } from 'lucide-react'
+import SubcontractorDocumentsPanel from './SubcontractorDocumentsPanel'
 
 interface SubcontractorsModuleProps {
   activeSubTab: string
@@ -240,6 +241,10 @@ export default function SubcontractorsModule({
       <button onClick={() => setNotice(null)}><X className="w-3.5 h-3.5" /></button>
     </div>
   )
+
+  if (activeSubTab === 'SUB_DOCS') {
+    return <SubcontractorDocumentsPanel />
+  }
 
   if (activeSubTab === 'ADD') {
     return (

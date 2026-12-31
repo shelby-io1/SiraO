@@ -102,7 +102,7 @@ export default function WorkforceExtras({ activeSubTab }: { activeSubTab: string
     } else if (['STAFF_HOLIDAYS', 'HOLIDAY_REQUESTS', 'HOLIDAY_CALENDAR'].includes(activeSubTab)) {
       const res = await fetch('/api/holidays')
       if (res.ok) setHolidays((await res.json()).holidays || [])
-    } else if (activeSubTab === 'HR') {
+    } else if (activeSubTab === 'HR' || activeSubTab === 'SCREENING') {
       const res = await fetch('/api/compliance')
       if (res.ok) setDocs((await res.json()).documents || [])
     }
@@ -427,7 +427,218 @@ export default function WorkforceExtras({ activeSubTab }: { activeSubTab: string
   }
 
   // ==========================
-  // 4. HR DOCUMENTS, FILE UPLOAD & VETTING
+  // 4. SCREENING & VETTING CHECKLIST
+  // ==========================
+  if (activeSubTab === 'SCREENING') {
+    const updateVetting = async (empId: string, vettingStatus: string) => {
+      const res = await fetch(`/api/employees/${empId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vettingStatus }),
+      })
+      if (res.ok) {
+        setNotice({ type: 'ok', text: `Vetting status updated to ${vettingStatus}.` })
+        loadData()
+      }
+    }
+
+    const reqTypes = ['SIA', 'PASSPORT', 'VISA', 'SHARECODE', 'TRAINING']
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Screening &amp; Vetting Checklist</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track BS7858-style document verification per officer and approve vetting clearance.
+          </p>
+        </div>
+        {banner}
+        <div className="erp-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Employee</th>
+                  {reqTypes.map((t) => (
+                    <th key={t} className="py-3 px-3 text-center">{t}</th>
+                  ))}
+                  <th className="py-3 px-4">Vetting Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-[13px]">
+                {employees.length === 0 ? (
+                  <tr><td colSpan={8} className="py-10 text-center text-xs text-slate-400">No employees found.</td></tr>
+                ) : (
+                  employees.map((emp) => {
+                    const empDocs = docs.filter((d) => d.employee.id === emp.id)
+                    return (
+                      <tr key={emp.id} className="hover:bg-slate-50/80">
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">{emp.forename} {emp.surname}</div>
+                          <div className="text-[11px] font-mono text-slate-400">PIN {emp.pin}</div>
+                        </td>
+                        {reqTypes.map((t) => {
+                          const match = empDocs.find((d) => d.docType === t)
+                          return (
+                            <td key={t} className="py-3 px-3 text-center">
+                              {match?.verified ? (
+                                <span className="inline-flex w-5 h-5 rounded-full bg-teal-100 text-teal-700 items-center justify-center" title="Verified">
+                                  <Check className="w-3 h-3" />
+                                </span>
+                              ) : match ? (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-medium">Pending</span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                          )
+                        })}
+                        <td className="py-3 px-4">
+                          <span className={emp.vettingStatus === 'Verified' ? 'erp-pill-active' : 'erp-pill-warning'}>
+                            {emp.vettingStatus || 'Pending'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => updateVetting(emp.id, emp.vettingStatus === 'Verified' ? 'Pending' : 'Verified')}
+                            className="erp-btn-secondary py-1 px-2.5 text-xs"
+                          >
+                            {emp.vettingStatus === 'Verified' ? 'Mark Pending' : 'Approve Clearance'}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ==========================
+  // 5. ONLINE APPLICATIONS
+  // ==========================
+  if (activeSubTab === 'APPLICATIONS') {
+    const applicants = employees.filter((e) => e.vettingStatus !== 'Verified')
+    const onboardApplicant = async (empId: string) => {
+      const res = await fetch(`/api/employees/${empId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vettingStatus: 'Verified', status: 'Active' }),
+      })
+      if (res.ok) {
+        setNotice({ type: 'ok', text: 'Applicant verified and onboarded to Active Workforce.' })
+        loadData()
+      }
+    }
+
+    const submitQuickApplication = async (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault()
+      const fd = new FormData(e.currentTarget)
+      setBusy(true)
+      try {
+        const res = await fetch('/api/employees', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            forename: String(fd.get('forename') || '').trim(),
+            surname: String(fd.get('surname') || '').trim(),
+            contact: String(fd.get('contact') || '').trim(),
+            email: String(fd.get('email') || '').trim() || null,
+            siaNumber: String(fd.get('siaNumber') || '').trim() || null,
+            vettingStatus: 'Applied',
+            status: 'Active',
+          }),
+        })
+        if (res.ok) {
+          setNotice({ type: 'ok', text: 'Application submitted for screening review.' })
+          e.currentTarget.reset()
+          loadData()
+        } else {
+          const d = await res.json().catch(() => ({}))
+          setNotice({ type: 'err', text: d.error || 'Failed to submit application.' })
+        }
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Online Applications Queue</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Capture incoming candidate applications and onboard cleared applicants into the active roster.
+          </p>
+        </div>
+        {banner}
+
+        <form onSubmit={submitQuickApplication} className="erp-card p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700">Forename *</label>
+            <input name="forename" required className="w-full h-9 px-3 text-xs border rounded-lg" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700">Surname *</label>
+            <input name="surname" required className="w-full h-9 px-3 text-xs border rounded-lg" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700">Contact *</label>
+            <input name="contact" required className="w-full h-9 px-3 text-xs border rounded-lg" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700">SIA Badge No.</label>
+            <input name="siaNumber" className="w-full h-9 px-3 text-xs font-mono border rounded-lg" />
+          </div>
+          <button type="submit" disabled={busy} className="erp-btn-primary h-9">
+            <Plus className="w-4 h-4" /> Log Application
+          </button>
+        </form>
+
+        <div className="erp-card overflow-hidden">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-4">Applicant</th>
+                <th className="py-3 px-4">PIN</th>
+                <th className="py-3 px-4">Vetting Stage</th>
+                <th className="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-[13px]">
+              {applicants.length === 0 ? (
+                <tr><td colSpan={4} className="py-10 text-center text-xs text-slate-500">No pending applications — all active staff are verified.</td></tr>
+              ) : (
+                applicants.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/80">
+                    <td className="py-3 px-4 font-medium text-slate-900">{a.forename} {a.surname}</td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-500">{a.pin}</td>
+                    <td className="py-3 px-4"><span className="erp-pill-warning">{a.vettingStatus || 'Applied'}</span></td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onboardApplicant(a.id)}
+                        className="erp-btn-primary py-1 px-3 text-xs"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Verify &amp; Onboard
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  }
+
+  // ==========================
+  // 6. HR DOCUMENTS, FILE UPLOAD & VETTING
   // ==========================
   const handleUploadDoc = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -532,9 +743,14 @@ export default function WorkforceExtras({ activeSubTab }: { activeSubTab: string
                   <td className="py-3 px-4 font-mono text-xs text-slate-600">{d.expiryDate ? d.expiryDate.slice(0, 10) : '—'}</td>
                   <td className="py-3 px-4 text-xs text-slate-500">
                     {d.filePath ? (
-                      <span className="inline-flex items-center gap-1 font-mono text-teal-700">
+                      <a
+                        href={`/api/uploads/${d.filePath.split('/').pop()}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
+                      >
                         <FileText className="w-3.5 h-3.5" /> {d.filePath.split('/').pop()}
-                      </span>
+                      </a>
                     ) : (
                       '—'
                     )}

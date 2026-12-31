@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await requireAuth('finance:read')
   if (auth.error) return auth.error
 
+  const { searchParams } = new URL(req.url)
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
+
   const invoices = await prisma.invoice.findMany({
+    where: branchScope ? { client: { branchId: branchScope } } : undefined,
     include: {
       client: { select: { id: true, name: true, code: true, vatRate: true } },
       items: true,

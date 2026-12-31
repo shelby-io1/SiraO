@@ -88,6 +88,8 @@ export default function SubSidebar({
       { id: 'ADD', label: 'Add Employee', icon: UserPlus },
       { id: 'DORMANT', label: 'Dormant Staff', icon: UserX },
       { id: 'GROUPS', label: 'Guard Groups', icon: Grid },
+      { id: 'SCREENING', label: 'Screening & Vetting', icon: ShieldCheck },
+      { id: 'APPLICATIONS', label: 'Online Applications', icon: UserPlus },
       {
         id: 'STAFF_HOLIDAYS',
         label: 'Holidays',
@@ -112,6 +114,7 @@ export default function SubSidebar({
       { id: 'ADD', label: 'Add Subcontractor', icon: PlusCircle },
       { id: 'DORMANT', label: 'Dormant Sub Staff', icon: Layers },
       { id: 'UNAPPROVED', label: 'Unapproved Sub Staff', icon: UserCheck },
+      { id: 'SUB_DOCS', label: 'Sub Staff Docs', icon: FileText },
       { id: 'TRASH', label: 'Trash', icon: Trash2 },
     ]
   } else if (mainTab === 'CLIENTS') {

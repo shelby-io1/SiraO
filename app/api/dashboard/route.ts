@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
+import { resolveBranchScope } from '@/lib/security'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth('dashboard:read')
   if (auth.error) return auth.error
 
   const { searchParams } = new URL(req.url)
-  const branchId = searchParams.get('branchId') || undefined
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
   const dateStr = searchParams.get('date') || new Date().toISOString().slice(0, 10)
+  const rangeDaysRaw = Number(searchParams.get('rangeDays') || 7)
+  const rangeDays = [7, 30, 90].includes(rangeDaysRaw) ? rangeDaysRaw : 7
 
-  const branchFilter = branchId && branchId !== 'ALL' ? { branchId } : {}
+  const branchFilter = branchScope ? { branchId: branchScope } : {}
 
   const [
     activeStaff,
@@ -165,11 +168,45 @@ export async function GET(req: NextRequest) {
     color: trainingPalette[idx % trainingPalette.length],
   }))
 
+  // Period-over-period comparison (selected rangeDays vs immediately preceding rangeDays)
+  const anchorEnd = new Date(`${dateStr}T23:59:59.999Z`)
+  const curStart = new Date(anchorEnd.getTime() - (rangeDays - 1) * 86400000)
+  curStart.setUTCHours(0, 0, 0, 0)
+  const prevEnd = new Date(curStart.getTime() - 1)
+  const prevStart = new Date(curStart.getTime() - rangeDays * 86400000)
+
+  let currentPeriodShifts = 0
+  let currentPeriodHours = 0
+  let previousPeriodShifts = 0
+  let previousPeriodHours = 0
+
+  for (const s of recentShifts) {
+    if (s.shiftDate >= curStart && s.shiftDate <= anchorEnd) {
+      currentPeriodShifts += 1
+      currentPeriodHours += s.hours
+    } else if (s.shiftDate >= prevStart && s.shiftDate <= prevEnd) {
+      previousPeriodShifts += 1
+      previousPeriodHours += s.hours
+    }
+  }
+
+  const pctDelta = (cur: number, prev: number) =>
+    prev === 0 ? (cur > 0 ? 100 : 0) : Math.round(((cur - prev) / prev) * 1000) / 10
+
   return NextResponse.json({
     kpis: {
       activeStaff,
       activeClients,
       activeSites,
+    },
+    comparisons: {
+      rangeDays,
+      currentPeriodShifts,
+      previousPeriodShifts,
+      shiftsDeltaPct: pctDelta(currentPeriodShifts, previousPeriodShifts),
+      currentPeriodHours: Math.round(currentPeriodHours * 10) / 10,
+      previousPeriodHours: Math.round(previousPeriodHours * 10) / 10,
+      hoursDeltaPct: pctDelta(currentPeriodHours, previousPeriodHours),
     },
     companyEmail: company?.email || '',
     weeklyStats,

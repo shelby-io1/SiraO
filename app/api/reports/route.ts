@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
+import { resolveBranchScope } from '@/lib/security'
 
 const fmtDate = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '—')
 const fmtDateTime = (d: Date | null | undefined) =>
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
 
   if (searchParams.get('meta') === 'filters') {
-    const [company, clients, sites, employees] = await Promise.all([
+    const [company, branches, clients, sites, employees] = await Promise.all([
       prisma.company.findFirst({
         select: {
           name: true,
@@ -35,6 +36,11 @@ export async function GET(req: NextRequest) {
           phone: true,
           address: true,
         },
+      }),
+      prisma.branch.findMany({
+        where: { deletedAt: null },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
       }),
       prisma.client.findMany({
         where: { deletedAt: null },
@@ -54,6 +60,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({
       company,
+      branches,
       clients,
       sites,
       employees: employees.map((e) => ({ id: e.id, name: `${e.pin} — ${e.forename} ${e.surname}` })),
@@ -63,6 +70,7 @@ export async function GET(req: NextRequest) {
   const reportType = searchParams.get('type') || 'Workforce-01'
   const dateFrom = searchParams.get('dateFrom') || ''
   const dateTo = searchParams.get('dateTo') || ''
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
   const clientId = searchParams.get('clientId') || ''
   const siteId = searchParams.get('siteId') || ''
   const employeeId = searchParams.get('employeeId') || ''
@@ -80,6 +88,7 @@ export async function GET(req: NextRequest) {
     prisma.shift.findMany({
       where: {
         deletedAt: null,
+        ...(branchScope ? { branchId: branchScope } : {}),
         ...(dateRange ? { shiftDate: dateRange } : {}),
         ...(clientId ? { clientId } : {}),
         ...(siteId ? { siteId } : {}),

@@ -15,6 +15,13 @@ import {
   X,
 } from 'lucide-react'
 import WorkforceExtras from './WorkforceExtras'
+import { toast } from 'sonner'
+import {
+  useTableControls,
+  SortableHeader,
+  TablePagination,
+  ConfirmDialog,
+} from '@/components/ui/DataTableControls'
 
 interface WorkforceModuleProps {
   activeSubTab: string
@@ -46,6 +53,7 @@ export default function WorkforceModule({ activeSubTab, onSubTabChange }: Workfo
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [editing, setEditing] = useState<EmployeeRecord | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<EmployeeRecord | null>(null)
   const [saving, setSaving] = useState(false)
 
   const [form, setForm] = useState({
@@ -169,19 +177,48 @@ export default function WorkforceModule({ activeSubTab, onSubTabChange }: Workfo
       body: JSON.stringify({ status: nextStatus }),
     })
     if (res.ok) {
+      toast.success(`${emp.forename} ${emp.surname} marked ${nextStatus}.`)
       setNotice({ type: 'ok', text: `${emp.forename} ${emp.surname} marked ${nextStatus}.` })
       fetchEmployees()
     }
   }
 
-  const handleDelete = async (emp: EmployeeRecord) => {
-    if (!confirm(`Move ${emp.forename} ${emp.surname} to trash?`)) return
+  const handleDelete = (emp: EmployeeRecord) => {
+    setConfirmDelete(emp)
+  }
+
+  const executeDelete = async () => {
+    if (!confirmDelete) return
+    const emp = confirmDelete
+    setConfirmDelete(null)
     const res = await fetch(`/api/employees/${emp.id}`, { method: 'DELETE' })
     if (res.ok) {
+      toast.success(`${emp.forename} ${emp.surname} moved to trash.`)
       setNotice({ type: 'ok', text: `${emp.forename} ${emp.surname} moved to trash.` })
       fetchEmployees()
     }
   }
+
+  const empTable = useTableControls(
+    employees,
+    (e, key) => {
+      switch (key) {
+        case 'pin':
+          return e.pin
+        case 'name':
+          return `${e.forename} ${e.surname}`
+        case 'siaExpiry':
+          return e.siaExpiry || '9999-99-99'
+        case 'payRate':
+          return e.payRate
+        case 'status':
+          return e.status
+        default:
+          return ''
+      }
+    },
+    10
+  )
 
   const handleRestore = async (emp: EmployeeRecord) => {
     const res = await fetch(`/api/employees/${emp.id}`, {
@@ -363,13 +400,13 @@ export default function WorkforceModule({ activeSubTab, onSubTabChange }: Workfo
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-4">PIN</th>
-                <th className="py-3 px-4">Employee</th>
+                <SortableHeader label="PIN" colKey="pin" sortKey={empTable.sortKey} sortDir={empTable.sortDir} onSort={empTable.toggleSort} />
+                <SortableHeader label="Employee" colKey="name" sortKey={empTable.sortKey} sortDir={empTable.sortDir} onSort={empTable.toggleSort} />
                 <th className="py-3 px-4">Contact</th>
                 <th className="py-3 px-4">SIA License</th>
-                <th className="py-3 px-4">SIA Expiry</th>
-                <th className="py-3 px-4">Rate</th>
-                <th className="py-3 px-4">Status</th>
+                <SortableHeader label="SIA Expiry" colKey="siaExpiry" sortKey={empTable.sortKey} sortDir={empTable.sortDir} onSort={empTable.toggleSort} />
+                <SortableHeader label="Rate" colKey="payRate" sortKey={empTable.sortKey} sortDir={empTable.sortDir} onSort={empTable.toggleSort} />
+                <SortableHeader label="Status" colKey="status" sortKey={empTable.sortKey} sortDir={empTable.sortDir} onSort={empTable.toggleSort} />
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -388,7 +425,7 @@ export default function WorkforceModule({ activeSubTab, onSubTabChange }: Workfo
                   </td>
                 </tr>
               ) : (
-                employees.map((e) => {
+                empTable.paged.map((e) => {
                   const isExpired = e.siaExpiry && new Date(e.siaExpiry) < new Date()
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/80">
@@ -455,7 +492,29 @@ export default function WorkforceModule({ activeSubTab, onSubTabChange }: Workfo
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={empTable.page}
+          totalPages={empTable.totalPages}
+          totalItems={empTable.totalItems}
+          pageSize={empTable.pageSize}
+          onPageChange={empTable.setPage}
+          onPageSizeChange={empTable.setPageSize}
+        />
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title="Move Employee to Trash"
+        message={
+          confirmDelete
+            ? `Are you sure you want to move ${confirmDelete.forename} ${confirmDelete.surname} (PIN ${confirmDelete.pin}) to Trash? You can restore them later.`
+            : ''
+        }
+        confirmLabel="Move to Trash"
+        danger
+        onConfirm={executeDelete}
+        onCancel={() => setConfirmDelete(null)}
+      />
 
       {/* EDIT MODAL */}
       {editing && (

@@ -14,7 +14,10 @@ import {
   MapPin,
   User,
   AtSign,
+  Bell,
+  Send,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface HeaderProps {
   activeTab: string
@@ -59,14 +62,47 @@ export default function Header({
   const [results, setResults] = useState<SearchHit[]>([])
   const [searchOpen, setSearchOpen] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [alerts, setAlerts] = useState<
+    { id: string; severity: 'critical' | 'warning' | 'info'; title: string; detail: string; tab: string }[]
+  >([])
+  const [alertCount, setAlertCount] = useState(0)
+  const [dispatchingAlerts, setDispatchingAlerts] = useState(false)
   const [threatLevel, setThreatLevel] = useState<string>('None')
+
+  const handleDispatchReminders = async () => {
+    setDispatchingAlerts(true)
+    try {
+      const res = await fetch('/api/alerts/dispatch', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        toast.success(data.message || 'Renewal reminders dispatched.')
+      } else {
+        toast.error(data.error || 'Unable to dispatch reminders.')
+      }
+    } catch {
+      toast.error('Network error while dispatching reminders.')
+    } finally {
+      setDispatchingAlerts(false)
+    }
+  }
   const searchRef = useRef<HTMLDivElement>(null)
+  const alertsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     fetch('/api/settings')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.threatLevel) setThreatLevel(d.threatLevel)
+      })
+      .catch(() => {})
+    fetch('/api/alerts')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) {
+          setAlerts(d.alerts || [])
+          setAlertCount(d.totalCount || 0)
+        }
       })
       .catch(() => {})
   }, [])
@@ -84,6 +120,9 @@ export default function Header({
     const handleOutside = (e: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setSearchOpen(false)
+      }
+      if (alertsRef.current && !alertsRef.current.contains(e.target as Node)) {
+        setAlertsOpen(false)
       }
     }
     document.addEventListener('mousedown', handleOutside)
@@ -219,6 +258,75 @@ export default function Header({
             <Shield className="w-3.5 h-3.5" />
             <span>Threat: {threatLevel}</span>
           </button>
+
+          <div ref={alertsRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAlertsOpen((v) => !v)}
+              className="relative h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 flex items-center justify-center"
+              title="Notifications & Compliance Alerts"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {alertCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-semibold flex items-center justify-center">
+                  {alertCount > 9 ? '9+' : alertCount}
+                </span>
+              )}
+            </button>
+            {alertsOpen && (
+              <div className="absolute right-0 mt-1.5 w-80 bg-white border border-slate-200 rounded-xl shadow-popover overflow-hidden z-50 erp-popover-enter">
+                <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-900">Alerts &amp; Reminders</span>
+                  <span className="text-[11px] font-mono text-slate-400">{alertCount} active</span>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  {alerts.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-slate-400">
+                      All clear — no expiring docs or missed calls.
+                    </div>
+                  ) : (
+                    alerts.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => {
+                          setAlertsOpen(false)
+                          onTabChange(a.tab)
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-start gap-2.5"
+                      >
+                        <span
+                          className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                            a.severity === 'critical'
+                              ? 'bg-rose-500'
+                              : a.severity === 'warning'
+                                ? 'bg-amber-500'
+                                : 'bg-sky-500'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-slate-900 truncate">{a.title}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{a.detail}</div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="px-3.5 py-2.5 border-t border-slate-100 bg-slate-50/70">
+                  <button
+                    type="button"
+                    disabled={dispatchingAlerts}
+                    onClick={handleDispatchReminders}
+                    className="w-full h-8 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {dispatchingAlerts ? 'Sending...' : 'Send Renewal Reminders'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             onClick={() => setSupportOpen(true)}

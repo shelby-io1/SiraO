@@ -101,6 +101,7 @@ const SECTION_CONFIGS: Record<string, SectionConfig> = {
     masterCategories: [
       { id: 'STAFF_TYPE', label: 'Staff Types' },
       { id: 'EMPLOYMENT_CATEGORY', label: 'Employment Categories' },
+  { id: 'AVAILABILITY', label: 'Availability Categories' },
     ],
   },
   WORKFORCE_HR: {
@@ -544,6 +545,7 @@ const ALL_MASTER_CATEGORIES = [
   { id: 'TRAINING_TYPE', label: 'Training Types' },
   { id: 'QUALIFICATION', label: 'Qualifications' },
   { id: 'EMPLOYMENT_CATEGORY', label: 'Employment Categories' },
+  { id: 'AVAILABILITY', label: 'Availability Categories' },
 ]
 
 export default function SettingsModule({ activeSubTab }: SettingsModuleProps) {

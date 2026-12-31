@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
 function calcShiftHours(startTime: string, endTime: string, breakMinutes = 0): number {
   const [sh, sm] = startTime.split(':').map(Number)
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest) {
   const subcontractorEmployeeId = searchParams.get('subcontractorEmployeeId')
 
   const where: Record<string, unknown> = { deletedAt: null }
-  if (branchId && branchId !== 'ALL') where.branchId = branchId
+  const branchScope = resolveBranchScope(auth.user, branchId)
+  if (branchScope) where.branchId = branchScope
   if (clientId && clientId !== 'ALL') where.clientId = clientId
   if (siteGroup && siteGroup !== 'ALL') where.site = { siteGroup }
   if (siteIdsParam) {
@@ -145,20 +147,43 @@ export async function POST(req: NextRequest) {
       cur.setUTCDate(cur.getUTCDate() + 1)
     }
 
-    // Conflict detection for assigned employee across all generated dates
+    // Conflict & Approved Holiday validation for assigned employee across all generated dates
     if (employeeId) {
-      const existing = await prisma.shift.findMany({
-        where: {
-          employeeId,
-          deletedAt: null,
-          status: { not: 'Cancelled' },
-          shiftDate: { gte: startD, lte: new Date(endD.getTime() + 86399000) },
-        },
-        include: { site: { select: { name: true } } },
-      })
+      const [existing, approvedHolidays] = await Promise.all([
+        prisma.shift.findMany({
+          where: {
+            employeeId,
+            deletedAt: null,
+            status: { not: 'Cancelled' },
+            shiftDate: { gte: startD, lte: new Date(endD.getTime() + 86399000) },
+          },
+          include: { site: { select: { name: true } } },
+        }),
+        prisma.holidayRequest.findMany({
+          where: {
+            employeeId,
+            status: 'Approved',
+            startDate: { lte: new Date(endD.getTime() + 86399000) },
+            endDate: { gte: startD },
+          },
+        }),
+      ])
 
       for (const d of dates) {
         const dStr = d.toISOString().slice(0, 10)
+        const holiday = approvedHolidays.find(
+          (h) =>
+            h.startDate.toISOString().slice(0, 10) <= dStr &&
+            h.endDate.toISOString().slice(0, 10) >= dStr
+        )
+        if (holiday) {
+          return NextResponse.json(
+            {
+              error: `Holiday conflict on ${dStr}: employee has approved leave (${holiday.startDate.toISOString().slice(0, 10)} to ${holiday.endDate.toISOString().slice(0, 10)}).`,
+            },
+            { status: 409 }
+          )
+        }
         const clash = existing.find(
           (ex) =>
             ex.shiftDate.toISOString().slice(0, 10) === dStr &&

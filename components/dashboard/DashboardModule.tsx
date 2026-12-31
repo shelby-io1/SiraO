@@ -49,6 +49,15 @@ interface DashboardPayload {
     activeClients: number
     activeSites: number
   }
+  comparisons?: {
+    rangeDays: number
+    currentPeriodShifts: number
+    previousPeriodShifts: number
+    shiftsDeltaPct: number
+    currentPeriodHours: number
+    previousPeriodHours: number
+    hoursDeltaPct: number
+  }
   companyEmail?: string
   weeklyStats?: { date: string; Hours: number; Shifts: number }[]
   monthlyHistory?: { month: string; Hours: number; Shifts: number }[]
@@ -90,6 +99,7 @@ export default function DashboardModule({ onNavigate }: DashboardModuleProps) {
   const [branchId, setBranchId] = useState('ALL')
   const [shiftStatus, setShiftStatus] = useState('All Statuses')
   const [shiftDate, setShiftDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7)
   const [shiftSearch, setShiftSearch] = useState('')
   const [expiryTab, setExpiryTab] = useState<ExpiryTab>('SIA')
   const [expirySearch, setExpirySearch] = useState('')
@@ -106,7 +116,7 @@ export default function DashboardModule({ onNavigate }: DashboardModuleProps) {
   const loadDashboard = useCallback(async () => {
     setLoading(true)
     try {
-      const qs = new URLSearchParams({ branchId, date: shiftDate })
+      const qs = new URLSearchParams({ branchId, date: shiftDate, rangeDays: String(rangeDays) })
       const res = await fetch(`/api/dashboard?${qs.toString()}`)
       if (res.ok) {
         setData(await res.json())
@@ -114,7 +124,7 @@ export default function DashboardModule({ onNavigate }: DashboardModuleProps) {
     } finally {
       setLoading(false)
     }
-  }, [branchId, shiftDate])
+  }, [branchId, shiftDate, rangeDays])
 
   useEffect(() => {
     loadDashboard()
@@ -231,6 +241,59 @@ export default function DashboardModule({ onNavigate }: DashboardModuleProps) {
           </button>
         </div>
       </div>
+
+      {/* PERIOD-OVER-PERIOD COMPARISON STRIP */}
+      {data?.comparisons && (
+        <div className="erp-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-white">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <span className="font-semibold text-slate-700">
+              Period Comparison ({data.comparisons.rangeDays}d vs previous {data.comparisons.rangeDays}d):
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-slate-700">
+              Shifts: <strong>{data.comparisons.currentPeriodShifts}</strong>
+              <span className="text-slate-400">vs {data.comparisons.previousPeriodShifts}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                  data.comparisons.shiftsDeltaPct >= 0
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {data.comparisons.shiftsDeltaPct >= 0 ? '+' : ''}
+                {data.comparisons.shiftsDeltaPct}%
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-slate-700">
+              Hours: <strong>{data.comparisons.currentPeriodHours}h</strong>
+              <span className="text-slate-400">vs {data.comparisons.previousPeriodHours}h</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                  data.comparisons.hoursDeltaPct >= 0
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {data.comparisons.hoursDeltaPct >= 0 ? '+' : ''}
+                {data.comparisons.hoursDeltaPct}%
+              </span>
+            </span>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+            {([7, 30, 90] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setRangeDays(d)}
+                className={`px-2.5 py-1 rounded-md font-medium ${
+                  rangeDays === d ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* KPI METRIC CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

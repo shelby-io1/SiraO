@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth('workforce:read')
@@ -10,9 +11,13 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const view = searchParams.get('view') || 'ACTIVE' // ACTIVE | TRASH
   const search = (searchParams.get('search') || '').trim().toLowerCase()
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
 
   const subcontractors = await prisma.subcontractor.findMany({
-    where: view === 'TRASH' ? { deletedAt: { not: null } } : { deletedAt: null },
+    where: {
+      ...(view === 'TRASH' ? { deletedAt: { not: null } } : { deletedAt: null }),
+      ...(branchScope ? { branchId: branchScope } : {}),
+    },
     include: {
       branch: { select: { id: true, name: true } },
       staff: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' } },

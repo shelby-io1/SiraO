@@ -242,9 +242,17 @@ export default function LoginScreen({ onSuccess }: LoginScreenProps) {
         </form>
 
         {/* Offline Storage Indicator */}
-        <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
-          <HardDrive className="w-3.5 h-3.5 text-teal-600" />
-          <span>Offline Desktop Mode &middot; Local SQLite Database</span>
+        <div className="flex flex-col items-center gap-2 text-xs text-slate-500">
+          <a
+            href="/apply"
+            className="font-medium text-teal-700 hover:text-teal-900 hover:underline"
+          >
+            Looking for a role? Submit an Online Application →
+          </a>
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-3.5 h-3.5 text-teal-600" />
+            <span>Offline Desktop Mode &middot; Local SQLite Database</span>
+          </div>
         </div>
       </motion.div>
     </div>

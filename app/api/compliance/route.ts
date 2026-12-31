@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth('compliance:read')
@@ -10,9 +11,13 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const docType = searchParams.get('docType')
   const search = (searchParams.get('search') || '').trim().toLowerCase()
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
 
   const where: Record<string, unknown> = {
-    employee: { deletedAt: null },
+    employee: {
+      deletedAt: null,
+      ...(branchScope ? { branchId: branchScope } : {}),
+    },
   }
   if (docType && docType !== 'ALL') where.docType = docType
 

@@ -12,7 +12,7 @@ import {
   CreditCard,
   X,
 } from 'lucide-react'
-import { exportInvoicePdf, exportReportPdf } from '@/lib/reportExport'
+import { exportInvoicePdf, exportPayslipPdf, exportReportPdf } from '@/lib/reportExport'
 
 interface FinanceModuleProps {
   activeSubTab: string
@@ -46,10 +46,12 @@ interface PayrollRecord {
   items: {
     id: string
     regularHours: number
+    overtimeHours: number
     grossWage: number
     expenses: number
     penalties: number
     advances: number
+    otherDeduction: number
     netSalary: number
     paymentStatus: string
     paymentRef: string | null
@@ -424,12 +426,12 @@ export default function FinanceModule({ activeSubTab, financeType }: FinanceModu
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       <th className="py-2.5 px-4">Employee</th>
-                      <th className="py-2.5 px-4">Hours</th>
+                      <th className="py-2.5 px-4">Reg / OT</th>
                       <th className="py-2.5 px-4">Gross</th>
                       <th className="py-2.5 px-4">Expenses</th>
                       <th className="py-2.5 px-4">Advances</th>
                       <th className="py-2.5 px-4">Net Salary</th>
-                      <th className="py-2.5 px-4 text-right">Payment</th>
+                      <th className="py-2.5 px-4 text-right">Payment / Payslip</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-[13px]">
@@ -439,22 +441,55 @@ export default function FinanceModule({ activeSubTab, financeType }: FinanceModu
                           {item.employee.forename} {item.employee.surname}
                           <span className="text-xs font-mono text-slate-400 ml-1.5">({item.employee.pin})</span>
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-xs">{item.regularHours}h</td>
+                        <td className="py-2.5 px-4 font-mono text-xs">
+                          {item.regularHours}h
+                          {item.overtimeHours > 0 && (
+                            <span className="ml-1 text-amber-700 font-semibold">+{item.overtimeHours}h OT</span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-4 font-mono text-xs">£{item.grossWage.toFixed(2)}</td>
                         <td className="py-2.5 px-4 font-mono text-xs">£{item.expenses.toFixed(2)}</td>
                         <td className="py-2.5 px-4 font-mono text-xs text-red-600">-£{item.advances.toFixed(2)}</td>
                         <td className="py-2.5 px-4 font-mono font-semibold text-slate-900">£{item.netSalary.toFixed(2)}</td>
                         <td className="py-2.5 px-4 text-right">
-                          {item.paymentStatus === 'Paid' ? (
-                            <span className="erp-pill-active">Paid ({item.paymentRef})</span>
-                          ) : (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
-                              onClick={() => handleMarkItemPaid(run.id, item.id)}
-                              className="erp-btn-secondary py-1 px-2.5 text-xs"
+                              type="button"
+                              onClick={() =>
+                                exportPayslipPdf({
+                                  periodLabel: run.periodLabel,
+                                  periodStart: run.periodStart,
+                                  periodEnd: run.periodEnd,
+                                  employeeName: `${item.employee.forename} ${item.employee.surname}`,
+                                  employeePin: item.employee.pin,
+                                  regularHours: item.regularHours,
+                                  overtimeHours: item.overtimeHours || 0,
+                                  grossWage: item.grossWage,
+                                  expenses: item.expenses,
+                                  penalties: item.penalties,
+                                  advances: item.advances,
+                                  otherDeduction: item.otherDeduction || 0,
+                                  netSalary: item.netSalary,
+                                  paymentStatus: item.paymentStatus,
+                                  paymentRef: item.paymentRef,
+                                })
+                              }
+                              className="erp-btn-secondary py-1 px-2 text-xs"
+                              title="Download Payslip PDF"
                             >
-                              Mark Paid
+                              <FileDown className="w-3.5 h-3.5" />
                             </button>
-                          )}
+                            {item.paymentStatus === 'Paid' ? (
+                              <span className="erp-pill-active">Paid ({item.paymentRef})</span>
+                            ) : (
+                              <button
+                                onClick={() => handleMarkItemPaid(run.id, item.id)}
+                                className="erp-btn-secondary py-1 px-2.5 text-xs"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

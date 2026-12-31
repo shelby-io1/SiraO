@@ -227,7 +227,27 @@ model SubcontractorEmployee {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  shifts Shift[]
+  shifts    Shift[]
+  documents SubcontractorDocument[]
+}
+
+model SubcontractorDocument {
+  id                      String                @id @default(cuid())
+  subcontractorEmployeeId String
+  subcontractorEmployee   SubcontractorEmployee @relation(fields: [subcontractorEmployeeId], references: [id], onDelete: Cascade)
+  docType                 String                // SIA, VISA, PASSPORT, SHARECODE, TRAINING, VETTING
+  docNumber               String?
+  subType                 String?
+  issueDate               DateTime?
+  expiryDate              DateTime?
+  filePath                String?
+  verified                Boolean               @default(false)
+  verifiedAt              DateTime?
+  notes                   String?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  @@index([docType, expiryDate])
 }
 
 // ==========================================

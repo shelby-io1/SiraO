@@ -1,5 +1,6 @@
 import './globals.css'
 import type { Metadata } from 'next'
+import { Toaster } from 'sonner'
 
 export const metadata: Metadata = {
   title: 'SiraO — Security Operations ERP',
@@ -23,6 +24,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased bg-[#F8FAFC] text-[#0F172A] selection:bg-teal-600/15 selection:text-teal-950">
         {children}
+        <Toaster position="top-right" richColors closeButton duration={3500} />
       </body>
     </html>
   )

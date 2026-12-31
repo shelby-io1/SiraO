@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { logAudit } from '@/lib/auth'
+import { resolveBranchScope } from '@/lib/security'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth('workforce:read')
@@ -9,8 +10,10 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url)
   const filter = searchParams.get('filter') || 'ALL' // ALL | DORMANT | UNAPPROVED
+  const branchScope = resolveBranchScope(auth.user, searchParams.get('branchId'))
 
   const where: Record<string, unknown> = { deletedAt: null }
+  if (branchScope) where.subcontractor = { branchId: branchScope }
   if (filter === 'DORMANT') where.status = 'Dormant'
   if (filter === 'UNAPPROVED') where.approved = false
 

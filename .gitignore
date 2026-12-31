@@ -34,3 +34,7 @@ prisma/*.db-journal
 
 # local screenshots
 /Screenshots/
+
+# local uploads & database backups
+/uploads/
+/backups/

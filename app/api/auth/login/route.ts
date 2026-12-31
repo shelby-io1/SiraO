@@ -6,6 +6,12 @@ import {
   logAudit,
   SESSION_COOKIE_NAME,
 } from '@/lib/auth'
+import {
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginFailures,
+  getClientIp,
+} from '@/lib/security'
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,6 +23,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Username and password are required.' },
         { status: 400 }
+      )
+    }
+
+    const ip = getClientIp(req)
+    const rateKey = `${ip}:${identifier.toLowerCase()}`
+    const rate = checkLoginRateLimit(rateKey)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many failed login attempts. Try again in ${rate.retryAfterSecs} seconds.` },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rate.retryAfterSecs) },
+        }
       )
     }
 
@@ -32,6 +51,7 @@ export async function POST(req: NextRequest) {
     })
 
     if (!user || !user.isActive) {
+      recordLoginFailure(rateKey)
       return NextResponse.json(
         { error: 'Invalid credentials or account disabled.' },
         { status: 401 }
@@ -40,16 +60,19 @@ export async function POST(req: NextRequest) {
 
     const valid = await verifyPassword(password, user.passwordHash)
     if (!valid) {
+      recordLoginFailure(rateKey)
       return NextResponse.json(
         { error: 'Invalid username or password.' },
         { status: 401 }
       )
     }
 
+    clearLoginFailures(rateKey)
+
     const { token, expiresAt } = await createSession(
       user.id,
       req.headers.get('user-agent') || undefined,
-      req.headers.get('x-forwarded-for') || '127.0.0.1'
+      ip
     )
 
     await logAudit({
