@@ -1,8 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { ShieldCheck, Plus, Search, Trash2, CheckCircle2, X } from 'lucide-react'
+import { ShieldCheck, Plus, Search, Trash2, CheckCircle2, X, Send } from 'lucide-react'
+import { toast } from 'sonner'
 import SubcontractorDocumentsPanel from '@/components/workforce/SubcontractorDocumentsPanel'
+import WorkforceExtras from '@/components/workforce/WorkforceExtras'
 
 interface DocRecord {
   id: string
@@ -24,7 +26,8 @@ interface EmployeeOption {
 }
 
 export default function ComplianceModule() {
-  const [scope, setScope] = useState<'EMPLOYEES' | 'SUBCONTRACTORS'>('EMPLOYEES')
+  const [scope, setScope] = useState<'EMPLOYEES' | 'SUBCONTRACTORS' | 'VETTING'>('EMPLOYEES')
+  const [sendingReminders, setSendingReminders] = useState(false)
   const [documents, setDocuments] = useState<DocRecord[]>([])
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [docType, setDocType] = useState('ALL')
@@ -107,48 +110,76 @@ export default function ComplianceModule() {
     fetchDocs()
   }
 
+  const handleDispatchReminders = async () => {
+    setSendingReminders(true)
+    try {
+      const res = await fetch('/api/alerts/dispatch', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        toast.success(data.message || 'Expiry reminders dispatched.')
+      } else {
+        toast.error(data.error || 'Failed to dispatch reminders.')
+      }
+    } finally {
+      setSendingReminders(false)
+    }
+  }
+
+  const scopeTabs = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+        {(
+          [
+            { id: 'EMPLOYEES', label: 'Employee Compliance' },
+            { id: 'SUBCONTRACTORS', label: 'Subcontractor Compliance' },
+            { id: 'VETTING', label: 'Vetting Checklist' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setScope(tab.id)}
+            className={`px-3 py-1.5 rounded-md font-medium ${
+              scope === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        disabled={sendingReminders}
+        onClick={handleDispatchReminders}
+        className="erp-btn-secondary h-9 disabled:opacity-60"
+      >
+        <Send className="w-3.5 h-3.5 text-teal-600" />
+        {sendingReminders ? 'Sending...' : 'Send Expiry Reminders'}
+      </button>
+    </div>
+  )
+
   if (scope === 'SUBCONTRACTORS') {
     return (
       <div className="space-y-4">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setScope('EMPLOYEES')}
-            className="px-3 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900"
-          >
-            Employee Compliance
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope('SUBCONTRACTORS')}
-            className="px-3 py-1.5 rounded-md font-medium bg-slate-900 text-white"
-          >
-            Subcontractor Compliance
-          </button>
-        </div>
+        {scopeTabs}
         <SubcontractorDocumentsPanel />
+      </div>
+    )
+  }
+
+  if (scope === 'VETTING') {
+    return (
+      <div className="space-y-4">
+        {scopeTabs}
+        <WorkforceExtras activeSubTab="SCREENING" />
       </div>
     )
   }
 
   return (
     <div className="space-y-5">
-      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() => setScope('EMPLOYEES')}
-          className="px-3 py-1.5 rounded-md font-medium bg-slate-900 text-white"
-        >
-          Employee Compliance
-        </button>
-        <button
-          type="button"
-          onClick={() => setScope('SUBCONTRACTORS')}
-          className="px-3 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900"
-        >
-          Subcontractor Compliance
-        </button>
-      </div>
+      {scopeTabs}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Compliance &amp; Vetting Hub</h1>

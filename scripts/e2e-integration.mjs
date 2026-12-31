@@ -329,32 +329,56 @@ async function main() {
     return 'Overlap, POST/PATCH holiday conflicts (409), and batch template OK'
   })
 
-  // 7. Attendance & Check Calls
-  await test('Attendance & Calls: Book On, Book Off, Verify & Check Call', async () => {
+  // 7. Attendance & Check Calls (incl. Scheduler & Escalation Queue)
+  await test('Attendance & Calls: Book On (GPS), Book Off, Verify, Auto-Schedule & Escalation Queue', async () => {
+    const gps = '51.50740, -0.12780 (±12m)'
     for (const action of ['BOOK_ON', 'BOOK_OFF', 'VERIFY']) {
       const r = await api('/api/attendance', {
         method: 'POST',
-        body: JSON.stringify({ shiftId: created.shiftId, action }),
+        body: JSON.stringify({ shiftId: created.shiftId, action, gps }),
       })
       assert(r.ok, `Attendance ${action} failed: ${r.status} ${r.text}`)
     }
+    const sched = await api('/api/checkcalls/schedule', {
+      method: 'POST',
+      body: JSON.stringify({ date: '2027-02-15' }),
+    })
+    assert(sched.ok && sched.json.createdCount >= 1, `Scheduler failed: ${sched.status} ${sched.text}`)
+
     const cc = await api('/api/checkcalls', {
       method: 'POST',
-      body: JSON.stringify({ shiftId: created.shiftId, status: 'Completed', notes: 'All secure' }),
+      body: JSON.stringify({ shiftId: created.shiftId, status: 'Missed', notes: 'No answer' }),
     })
-    assert(cc.status === 201 || cc.ok, `Check call failed: ${cc.status} ${cc.text}`)
-    return 'Book On/Off/Verify + Check Call OK'
+    assert(cc.status === 201, `Check call failed: ${cc.status} ${cc.text}`)
+
+    const esc = await api('/api/checkcalls', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: cc.json.checkCall.id, status: 'Escalated', escalatedTo: 'Ops Manager' }),
+    })
+    assert(esc.ok, `Escalate PATCH failed: ${esc.status}`)
+
+    const queue = await api('/api/checkcalls?status=ESCALATION_QUEUE')
+    assert(queue.ok && queue.json.checkCalls.some((x) => x.id === cc.json.checkCall.id), 'Escalated call missing from queue')
+    return `GPS OK, scheduled ${sched.json.createdCount} slots, escalation queue OK`
   })
 
-  // 8. Events
-  await test('Events: Create & delete event log', async () => {
+  // 8. Events (relational Employee link) & Compliance Reminders Dispatch
+  await test('Events & Compliance: Relational Employee event link & expiry reminders dispatch', async () => {
     const ev = await api('/api/events', {
       method: 'POST',
-      body: JSON.stringify({ siteId: created.siteId, eventType: 'Incident', description: 'IntTest event log' }),
+      body: JSON.stringify({
+        siteId: created.siteId,
+        employeeId: created.employeeId,
+        eventType: 'Incident',
+        description: 'IntTest relational event log',
+      }),
     })
-    assert(ev.status === 201, `Event create failed: ${ev.status} ${ev.text}`)
+    assert(ev.status === 201 && ev.json.event.employee?.id === created.employeeId, `Event create failed: ${ev.status} ${ev.text}`)
     created.eventId = ev.json.event.id
-    return `Event ${created.eventId} created`
+
+    const disp = await api('/api/alerts/dispatch', { method: 'POST' })
+    assert(disp.ok && typeof disp.json.totalReminders === 'number', `Dispatch failed: ${disp.status} ${disp.text}`)
+    return `Event linked to employee, reminders dispatched=${disp.json.totalReminders}`
   })
 
   // 9. Reports API + metadata + branch filter

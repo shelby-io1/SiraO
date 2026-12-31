@@ -149,6 +149,7 @@ model Employee {
   attendance      Attendance[]
   payrollItems    PayrollItem[]
   advancePayments AdvancePayment[]
+  events          Event[]
 
   @@index([branchId, status])
   @@index([siaExpiry])
@@ -208,7 +209,8 @@ model Subcontractor {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  staff SubcontractorEmployee[]
+  staff  SubcontractorEmployee[]
+  events Event[]
 }
 
 model SubcontractorEmployee {
@@ -429,22 +431,28 @@ model CheckCall {
 // ==========================================
 
 model Event {
-  id             String    @id @default(cuid())
-  branchId       String
-  branch         Branch    @relation(fields: [branchId], references: [id])
-  siteId         String?
-  site           Site?     @relation(fields: [siteId], references: [id])
-  eventDate      DateTime
-  eventType      String    // Incident, Alarm, Callout, LateBookOn, MissedCheckCall
-  isCallout      Boolean   @default(false)
-  subjectName    String?
-  description    String
-  attachmentPath String?
-  status         String    @default("Open") // Open, Investigating, Resolved, Closed
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String         @id @default(cuid())
+  branchId        String
+  branch          Branch         @relation(fields: [branchId], references: [id])
+  siteId          String?
+  site            Site?          @relation(fields: [siteId], references: [id])
+  employeeId      String?
+  employee        Employee?      @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  subcontractorId String?
+  subcontractor   Subcontractor? @relation(fields: [subcontractorId], references: [id], onDelete: SetNull)
+  eventDate       DateTime
+  eventType       String         // Incident, Alarm, Callout, LateBookOn, MissedCheckCall
+  isCallout       Boolean        @default(false)
+  subjectName     String?
+  description     String
+  attachmentPath  String?
+  status          String         @default("Open") // Open, Investigating, Resolved, Closed
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   @@index([branchId, eventDate])
+  @@index([employeeId])
+  @@index([subcontractorId])
 }
 
 // ==========================================

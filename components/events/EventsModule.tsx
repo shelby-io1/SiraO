@@ -18,6 +18,8 @@ interface EventRecord {
   attachmentPath?: string | null
   status: string
   site?: { id: string; name: string } | null
+  employee?: { id: string; pin: string; forename: string; surname: string } | null
+  subcontractor?: { id: string; companyName: string } | null
 }
 
 interface SiteOption {
@@ -25,10 +27,24 @@ interface SiteOption {
   name: string
 }
 
+interface EmployeeOption {
+  id: string
+  pin: string
+  forename: string
+  surname: string
+}
+
+interface SubcontractorOption {
+  id: string
+  companyName: string
+}
+
 export default function EventsModule({ activeSubTab }: EventsModuleProps) {
   const isCalloutMode = activeSubTab === 'CALLOUT'
   const [events, setEvents] = useState<EventRecord[]>([])
   const [sites, setSites] = useState<SiteOption[]>([])
+  const [employees, setEmployees] = useState<EmployeeOption[]>([])
+  const [subcontractors, setSubcontractors] = useState<SubcontractorOption[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
@@ -36,6 +52,8 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
   const [form, setForm] = useState({
     siteId: '',
+    employeeId: '',
+    subcontractorId: '',
     eventType: isCalloutMode ? 'Callout' : 'Incident',
     subjectName: '',
     description: '',
@@ -43,9 +61,16 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
   })
 
   useEffect(() => {
-    fetch('/api/sites?view=ACTIVE')
-      .then((r) => (r.ok ? r.json() : { sites: [] }))
-      .then((d) => setSites(d.sites || []))
+    Promise.all([
+      fetch('/api/sites?view=ACTIVE').then((r) => (r.ok ? r.json() : { sites: [] })),
+      fetch('/api/employees?view=ACTIVE').then((r) => (r.ok ? r.json() : { employees: [] })),
+      fetch('/api/subcontractors?view=ACTIVE').then((r) => (r.ok ? r.json() : { subcontractors: [] })),
+    ])
+      .then(([st, emp, sub]) => {
+        setSites(st.sites || [])
+        setEmployees(emp.employees || [])
+        setSubcontractors(sub.subcontractors || [])
+      })
       .catch(() => {})
   }, [])
 
@@ -97,7 +122,7 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
       if (res.ok) {
         setShowCreate(false)
         setAttachmentFile(null)
-        setForm({ siteId: '', eventType: isCalloutMode ? 'Callout' : 'Incident', subjectName: '', description: '', status: 'Open' })
+        setForm({ siteId: '', employeeId: '', subcontractorId: '', eventType: isCalloutMode ? 'Callout' : 'Incident', subjectName: '', description: '', status: 'Open' })
         fetchEvents()
       }
     } finally {
@@ -194,7 +219,21 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-900">{ev.eventType}</td>
                     <td className="py-3 px-4 text-slate-700">{ev.site?.name || 'General'}</td>
-                    <td className="py-3 px-4 text-slate-600">{ev.subjectName || '—'}</td>
+                    <td className="py-3 px-4 text-xs text-slate-600">
+                      {ev.employee ? (
+                        <div>
+                          <div className="font-medium text-slate-900">{ev.employee.forename} {ev.employee.surname}</div>
+                          <div className="text-[10.5px] font-mono text-slate-400">Staff · PIN {ev.employee.pin}</div>
+                        </div>
+                      ) : ev.subcontractor ? (
+                        <div>
+                          <div className="font-medium text-slate-900">{ev.subcontractor.companyName}</div>
+                          <div className="text-[10.5px] text-teal-700">Subcontractor</div>
+                        </div>
+                      ) : (
+                        ev.subjectName || '—'
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-slate-700 max-w-sm">
                       <div>{ev.description}</div>
                       {ev.attachmentPath && (
@@ -279,13 +318,39 @@ export default function EventsModule({ activeSubTab }: EventsModuleProps) {
                   ))}
                 </select>
               </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-700">Linked Employee</label>
+                <select
+                  value={form.employeeId}
+                  onChange={(e) => setForm({ ...form, employeeId: e.target.value, subcontractorId: '' })}
+                  className="w-full h-9 px-3 text-sm bg-white border rounded-lg"
+                >
+                  <option value="">None</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>{emp.forename} {emp.surname} ({emp.pin})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-700">Or Linked Subcontractor</label>
+                <select
+                  value={form.subcontractorId}
+                  onChange={(e) => setForm({ ...form, subcontractorId: e.target.value, employeeId: '' })}
+                  className="w-full h-9 px-3 text-sm bg-white border rounded-lg"
+                >
+                  <option value="">None</option>
+                  {subcontractors.map((sub) => (
+                    <option key={sub.id} value={sub.id}>{sub.companyName}</option>
+                  ))}
+                </select>
+              </div>
               <div className="space-y-1 sm:col-span-2">
-                <label className="text-xs font-medium text-slate-700">Staff / Officer Name</label>
+                <label className="text-xs font-medium text-slate-700">Additional Subject Note (Optional)</label>
                 <input
                   type="text"
                   value={form.subjectName}
                   onChange={(e) => setForm({ ...form, subjectName: e.target.value })}
-                  placeholder="Optional officer or responder name"
+                  placeholder="Optional responder / witness / subject label"
                   className="w-full h-9 px-3 text-sm border rounded-lg"
                 />
               </div>

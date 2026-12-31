@@ -23,13 +23,15 @@ export async function GET(req: NextRequest) {
     include: {
       branch: { select: { id: true, name: true } },
       site: { select: { id: true, name: true } },
+      employee: { select: { id: true, pin: true, forename: true, surname: true } },
+      subcontractor: { select: { id: true, companyName: true } },
     },
     orderBy: { eventDate: 'desc' },
   })
 
   const filtered = search
     ? events.filter((e) =>
-        `${e.eventType} ${e.description} ${e.subjectName || ''} ${e.site?.name || ''}`
+        `${e.eventType} ${e.description} ${e.subjectName || ''} ${e.site?.name || ''} ${e.employee?.forename || ''} ${e.employee?.surname || ''} ${e.subcontractor?.companyName || ''}`
           .toLowerCase()
           .includes(search)
       )
@@ -58,14 +60,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No active branch found.' }, { status: 400 })
     }
 
+    const employeeId = body.employeeId ? String(body.employeeId).trim() : null
+    const subcontractorId = body.subcontractorId ? String(body.subcontractorId).trim() : null
+    let subjectName = body.subjectName ? String(body.subjectName).trim() : null
+    if (!subjectName && employeeId) {
+      const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { forename: true, surname: true } })
+      if (emp) subjectName = `${emp.forename} ${emp.surname}`
+    }
+    if (!subjectName && subcontractorId) {
+      const sub = await prisma.subcontractor.findUnique({ where: { id: subcontractorId }, select: { companyName: true } })
+      if (sub) subjectName = sub.companyName
+    }
+
     const event = await prisma.event.create({
       data: {
         branchId,
         siteId: body.siteId ? String(body.siteId) : null,
+        employeeId,
+        subcontractorId,
         eventDate: body.eventDate ? new Date(body.eventDate) : new Date(),
         eventType: body.eventType || (body.isCallout ? 'Callout' : 'Incident'),
         isCallout: Boolean(body.isCallout),
-        subjectName: body.subjectName ? String(body.subjectName).trim() : null,
+        subjectName,
         attachmentPath: body.attachmentPath ? String(body.attachmentPath).trim() : null,
         description,
         status: body.status || 'Open',
@@ -73,6 +89,8 @@ export async function POST(req: NextRequest) {
       include: {
         branch: { select: { id: true, name: true } },
         site: { select: { id: true, name: true } },
+        employee: { select: { id: true, pin: true, forename: true, surname: true } },
+        subcontractor: { select: { id: true, companyName: true } },
       },
     })
 

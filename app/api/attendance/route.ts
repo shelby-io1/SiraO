@@ -32,18 +32,19 @@ export async function POST(req: NextRequest) {
     let attendance
 
     if (action === 'BOOK_ON') {
+      const gpsLabel = body.gps ? String(body.gps).slice(0, 120) : 'Manual control room entry (no GPS)'
       attendance = await prisma.attendance.upsert({
         where: { shiftId },
         update: {
           bookOnTime: now,
-          bookOnGps: body.gps ? String(body.gps) : 'Verified at site',
+          bookOnGps: gpsLabel,
           notes: body.notes ? String(body.notes) : undefined,
         },
         create: {
           shiftId,
           employeeId: shift.employeeId,
           bookOnTime: now,
-          bookOnGps: body.gps ? String(body.gps) : 'Verified at site',
+          bookOnGps: gpsLabel,
           notes: body.notes ? String(body.notes) : null,
         },
       })
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
         data: { status: 'InProgress' },
       })
     } else if (action === 'BOOK_OFF') {
+      const gpsLabel = body.gps ? String(body.gps).slice(0, 120) : 'Manual control room entry (no GPS)'
       const existing = shift.attendance
       const bookOn = existing?.bookOnTime || now
       const workedHours = Math.max(
@@ -62,7 +64,7 @@ export async function POST(req: NextRequest) {
         where: { shiftId },
         update: {
           bookOffTime: now,
-          bookOffGps: body.gps ? String(body.gps) : 'Verified at site',
+          bookOffGps: gpsLabel,
           workedHours,
         },
         create: {
@@ -70,6 +72,7 @@ export async function POST(req: NextRequest) {
           employeeId: shift.employeeId,
           bookOnTime: bookOn,
           bookOffTime: now,
+          bookOffGps: gpsLabel,
           workedHours,
         },
       })
