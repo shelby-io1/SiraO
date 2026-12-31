@@ -35,12 +35,46 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const dateFrom = searchParams.get('dateFrom')
   const dateTo = searchParams.get('dateTo')
+  const branchId = searchParams.get('branchId')
   const clientId = searchParams.get('clientId')
+  const siteGroup = searchParams.get('siteGroup')
+  const siteIdsParam = searchParams.get('siteIds')
+  const dutyType = searchParams.get('dutyType')
+  const status = searchParams.get('status')
+  const guardGroupId = searchParams.get('guardGroupId')
   const employeeId = searchParams.get('employeeId')
+  const subcontractorId = searchParams.get('subcontractorId')
+  const subcontractorEmployeeId = searchParams.get('subcontractorEmployeeId')
 
   const where: Record<string, unknown> = { deletedAt: null }
+  if (branchId && branchId !== 'ALL') where.branchId = branchId
   if (clientId && clientId !== 'ALL') where.clientId = clientId
+  if (siteGroup && siteGroup !== 'ALL') where.site = { siteGroup }
+  if (siteIdsParam) {
+    const ids = siteIdsParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (ids.length > 0) where.siteId = { in: ids }
+  }
+  if (dutyType && dutyType !== 'ALL') where.dutyType = dutyType
+  if (status && status !== 'ALL') {
+    if (status === 'UNASSIGNED') {
+      where.employeeId = null
+      where.subcontractorEmployeeId = null
+    } else {
+      where.status = status
+    }
+  }
   if (employeeId && employeeId !== 'ALL') where.employeeId = employeeId
+  if (guardGroupId && guardGroupId !== 'ALL') {
+    where.employee = { guardGroupId }
+  }
+  if (subcontractorEmployeeId && subcontractorEmployeeId !== 'ALL') {
+    where.subcontractorEmployeeId = subcontractorEmployeeId
+  } else if (subcontractorId && subcontractorId !== 'ALL') {
+    where.subcontractorEmployee = { subcontractorId }
+  }
   if (dateFrom || dateTo) {
     where.shiftDate = {
       ...(dateFrom ? { gte: new Date(`${dateFrom}T00:00:00.000Z`) } : {}),
@@ -53,14 +87,15 @@ export async function GET(req: NextRequest) {
     include: {
       branch: { select: { id: true, name: true } },
       client: { select: { id: true, name: true } },
-      site: { select: { id: true, name: true, sin: true, postcode: true, address: true, instructions: true } },
-      employee: { select: { id: true, pin: true, forename: true, surname: true, contact: true, siaNumber: true } },
+      site: { select: { id: true, name: true, sin: true, siteGroup: true, postcode: true, address: true, instructions: true } },
+      employee: { select: { id: true, pin: true, forename: true, surname: true, contact: true, siaNumber: true, guardGroupId: true } },
       subcontractorEmployee: {
         select: {
           id: true,
           forename: true,
           surname: true,
-          subcontractor: { select: { companyName: true } },
+          subcontractorId: true,
+          subcontractor: { select: { id: true, companyName: true } },
         },
       },
       attendance: true,

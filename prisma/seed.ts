@@ -77,17 +77,39 @@ async function main() {
     },
   })
 
-  const managerRole = await prisma.role.upsert({
-    where: { name: 'MANAGER' },
+  const staffRole = await prisma.role.upsert({
+    where: { name: 'STAFF' },
     update: {},
     create: {
-      name: 'MANAGER',
-      description: 'Branch operations, workforce, roster, clients, sites, calls, and events',
+      name: 'STAFF',
+      description: 'Staff member access for roster, attendance book-on/off, check calls, events, and compliance',
       permissions: JSON.stringify([
-        'dashboard:read', 'workforce:read', 'workforce:write',
-        'clients:read', 'clients:write', 'sites:read', 'sites:write',
-        'roster:read', 'roster:write', 'calls:read', 'calls:write',
-        'events:read', 'events:write', 'compliance:read', 'reports:read',
+        'dashboard:read', 'roster:read', 'calls:read', 'calls:write',
+        'events:read', 'events:write', 'compliance:read',
+      ]),
+    },
+  })
+
+  await prisma.role.upsert({
+    where: { name: 'CLIENT' },
+    update: {},
+    create: {
+      name: 'CLIENT',
+      description: 'Client portal access for sites, roster, events, and reports',
+      permissions: JSON.stringify([
+        'dashboard:read', 'sites:read', 'roster:read', 'events:read', 'reports:read',
+      ]),
+    },
+  })
+
+  await prisma.role.upsert({
+    where: { name: 'SUBCONTRACTOR' },
+    update: {},
+    create: {
+      name: 'SUBCONTRACTOR',
+      description: 'Subcontractor partner access for workforce, roster, and compliance',
+      permissions: JSON.stringify([
+        'dashboard:read', 'workforce:read', 'roster:read', 'compliance:read',
       ]),
     },
   })
@@ -105,7 +127,7 @@ async function main() {
   })
 
   const adminHash = await bcrypt.hash('Admin@123', 10)
-  const managerHash = await bcrypt.hash('Manager@123', 10)
+  const staffHash = await bcrypt.hash('Staff@123', 10)
   const operatorHash = await bcrypt.hash('Operator@123', 10)
 
   await prisma.user.upsert({
@@ -122,14 +144,14 @@ async function main() {
   })
 
   await prisma.user.upsert({
-    where: { username: 'manager' },
+    where: { username: 'staff' },
     update: {},
     create: {
-      username: 'manager',
-      email: 'manager@indel.local',
-      fullName: 'Operations Manager',
-      passwordHash: managerHash,
-      roleId: managerRole.id,
+      username: 'staff',
+      email: 'staff@indel.local',
+      fullName: 'Operations Staff',
+      passwordHash: staffHash,
+      roleId: staffRole.id,
       branchId: headOffice.id,
     },
   })

@@ -7,7 +7,7 @@ import {
   Search,
   ArrowLeft,
   Download,
-  Printer,
+  FileDown,
   RefreshCw,
   Users,
   FileText,
@@ -23,10 +23,13 @@ import {
   X,
 } from 'lucide-react'
 import { REPORT_CATEGORIES, type ReportItemDef, type ReportCategoryDef } from '@/lib/reportCatalog'
+import { exportReportCsv, exportReportPdf, type ExportCompanyInfo } from '@/lib/reportExport'
 
 interface FilterOption {
   id: string
   name: string
+  code?: string
+  siteGroup?: string | null
 }
 
 interface SummaryStat {
@@ -75,15 +78,17 @@ export default function ReportsModule() {
   const [siteId, setSiteId] = useState('')
   const [employeeId, setEmployeeId] = useState('')
   const [filterMeta, setFilterMeta] = useState<{
+    company: ExportCompanyInfo | null
     clients: FilterOption[]
     sites: FilterOption[]
     employees: FilterOption[]
-  }>({ clients: [], sites: [], employees: [] })
+  }>({ company: null, clients: [], sites: [], employees: [] })
 
   const [columns, setColumns] = useState<string[]>([])
   const [rows, setRows] = useState<string[][]>([])
   const [summary, setSummary] = useState<SummaryStat[]>([])
   const [loading, setLoading] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
 
   // Load filter dropdown options once
   useEffect(() => {
@@ -92,6 +97,7 @@ export default function ReportsModule() {
       .then((d) => {
         if (d) {
           setFilterMeta({
+            company: d.company || null,
             clients: d.clients || [],
             sites: d.sites || [],
             employees: d.employees || [],
@@ -174,20 +180,47 @@ export default function ReportsModule() {
     })).filter((cat) => cat.reports.length > 0)
   }, [searchQuery])
 
+  const buildExportPayload = () => {
+    if (!activeSelection) return null
+    const selectedClient = filterMeta.clients.find((c) => c.id === clientId)
+    const selectedSite = filterMeta.sites.find((s) => s.id === siteId)
+    const selectedEmployee = filterMeta.employees.find((e) => e.id === employeeId)
+    return {
+      reportId: activeSelection.report.id,
+      reportCode: activeSelection.report.code,
+      reportTitle: activeSelection.report.title,
+      categoryTitle: activeSelection.category.title,
+      columns,
+      rows,
+      summary,
+      company: filterMeta.company,
+      filters: {
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        clientCode: selectedClient?.code,
+        clientName: selectedClient?.name,
+        siteName: selectedSite?.name,
+        siteGroup: selectedSite?.siteGroup || undefined,
+        employeeName: selectedEmployee?.name,
+      },
+    }
+  }
+
   const exportCsv = () => {
-    if (!activeSelection) return
-    const escape = (val: string) => `"${String(val).replace(/"/g, '""')}"`
-    const csv = [
-      columns.map(escape).join(','),
-      ...rows.map((r) => r.map(escape).join(',')),
-    ].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `sirao-${activeSelection.report.id.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    const payload = buildExportPayload()
+    if (!payload) return
+    exportReportCsv(payload)
+  }
+
+  const exportPdf = async () => {
+    const payload = buildExportPayload()
+    if (!payload) return
+    setExportingPdf(true)
+    try {
+      await exportReportPdf(payload)
+    } finally {
+      setExportingPdf(false)
+    }
   }
 
   // =========================================================================
@@ -233,9 +266,14 @@ export default function ReportsModule() {
               <Download className="w-4 h-4 text-teal-600" />
               Export CSV
             </button>
-            <button type="button" onClick={() => window.print()} className="erp-btn-primary h-9">
-              <Printer className="w-4 h-4" />
-              Print / PDF
+            <button
+              type="button"
+              onClick={exportPdf}
+              disabled={rows.length === 0 || exportingPdf}
+              className="erp-btn-primary h-9 disabled:opacity-50"
+            >
+              <FileDown className="w-4 h-4" />
+              {exportingPdf ? 'Exporting PDF...' : 'Export PDF'}
             </button>
           </div>
         </div>

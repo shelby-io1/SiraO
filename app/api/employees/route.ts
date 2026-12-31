@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     where,
     include: {
       branch: { select: { id: true, name: true } },
+      guardGroup: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: 'desc' },
   })

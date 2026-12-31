@@ -82,7 +82,11 @@ export default function IndelERP() {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-slate-500 text-xs">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 animate-pulse" />
+          <img
+            src="/logo.png"
+            alt="SiraO Security ERP"
+            className="w-10 h-10 rounded-xl object-cover shadow-md animate-pulse"
+          />
           <span>Loading SiraO Security ERP...</span>
         </div>
       </div>

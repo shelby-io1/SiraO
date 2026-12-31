@@ -8,10 +8,11 @@ import {
   Lock,
   CheckCircle2,
   AlertCircle,
-  Printer,
+  FileDown,
   CreditCard,
   X,
 } from 'lucide-react'
+import { exportInvoicePdf, exportReportPdf } from '@/lib/reportExport'
 
 interface FinanceModuleProps {
   activeSubTab: string
@@ -573,8 +574,42 @@ export default function FinanceModule({ activeSubTab, financeType }: FinanceModu
             Generate VAT invoices directly from billable shifts, record partial/full payments, and issue credit notes.
           </p>
         </div>
-        <button onClick={() => window.print()} className="erp-btn-secondary h-9">
-          <Printer className="w-4 h-4" /> Print / PDF
+        <button
+          type="button"
+          onClick={() =>
+            exportReportPdf({
+              reportId: 'client-invoices',
+              reportCode: 'FIN-INV',
+              reportTitle: 'Client Invoicing & Payments Ledger',
+              categoryTitle: 'Finance',
+              columns: ['Invoice #', 'Client', 'Issue Date', 'Due Date', 'Subtotal', 'VAT', 'Total', 'Paid', 'Balance', 'Status'],
+              rows: invoices.map((inv) => [
+                inv.invoiceNumber,
+                inv.client.name,
+                inv.issueDate.slice(0, 10),
+                inv.dueDate.slice(0, 10),
+                `£${inv.subtotal.toFixed(2)}`,
+                `£${inv.taxAmount.toFixed(2)}`,
+                `£${inv.totalAmount.toFixed(2)}`,
+                `£${inv.paidAmount.toFixed(2)}`,
+                `£${Math.max(0, inv.totalAmount - inv.paidAmount).toFixed(2)}`,
+                inv.status,
+              ]),
+              summary: [
+                { label: 'Total Invoices', value: String(invoices.length) },
+                { label: 'Total Billed', value: `£${invoices.reduce((s, i) => s + i.totalAmount, 0).toFixed(2)}` },
+                { label: 'Total Paid', value: `£${invoices.reduce((s, i) => s + i.paidAmount, 0).toFixed(2)}` },
+                {
+                  label: 'Outstanding',
+                  value: `£${invoices.reduce((s, i) => s + Math.max(0, i.totalAmount - i.paidAmount), 0).toFixed(2)}`,
+                },
+              ],
+            })
+          }
+          disabled={invoices.length === 0}
+          className="erp-btn-secondary h-9 disabled:opacity-50"
+        >
+          <FileDown className="w-4 h-4" /> Export PDF
         </button>
       </div>
       {banner}
@@ -686,8 +721,31 @@ export default function FinanceModule({ activeSubTab, financeType }: FinanceModu
                 <p className="text-xs text-slate-500">{viewInvoice.client.name} &middot; Issued {viewInvoice.issueDate.slice(0, 10)}</p>
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={() => window.print()} className="erp-btn-secondary py-1.5 px-3 text-xs">
-                  <Printer className="w-3.5 h-3.5" /> Print / PDF
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportInvoicePdf({
+                      invoiceNumber: viewInvoice.invoiceNumber,
+                      issueDate: viewInvoice.issueDate,
+                      dueDate: viewInvoice.dueDate,
+                      status: viewInvoice.status,
+                      clientName: viewInvoice.client.name,
+                      clientCode: viewInvoice.client.code,
+                      items: viewInvoice.items.map((item) => ({
+                        description: item.description,
+                        hours: item.quantity,
+                        rate: item.unitPrice,
+                        amount: item.lineTotal,
+                      })),
+                      subtotal: viewInvoice.subtotal,
+                      taxAmount: viewInvoice.taxAmount,
+                      totalAmount: viewInvoice.totalAmount,
+                      paidAmount: viewInvoice.paidAmount,
+                    })
+                  }
+                  className="erp-btn-secondary py-1.5 px-3 text-xs"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Export PDF
                 </button>
                 <button onClick={() => setViewInvoice(null)} className="text-slate-400 hover:text-slate-700">
                   <X className="w-4 h-4" />

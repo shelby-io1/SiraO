@@ -25,12 +25,35 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
 
   if (searchParams.get('meta') === 'filters') {
-    const [clients, sites, employees] = await Promise.all([
-      prisma.client.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-      prisma.site.findMany({ where: { deletedAt: null }, select: { id: true, name: true, clientId: true }, orderBy: { name: 'asc' } }),
-      prisma.employee.findMany({ where: { deletedAt: null }, select: { id: true, pin: true, forename: true, surname: true }, orderBy: { forename: 'asc' } }),
+    const [company, clients, sites, employees] = await Promise.all([
+      prisma.company.findFirst({
+        select: {
+          name: true,
+          regNumber: true,
+          vatNumber: true,
+          email: true,
+          phone: true,
+          address: true,
+        },
+      }),
+      prisma.client.findMany({
+        where: { deletedAt: null },
+        select: { id: true, code: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.site.findMany({
+        where: { deletedAt: null },
+        select: { id: true, sin: true, name: true, siteGroup: true, clientId: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.employee.findMany({
+        where: { deletedAt: null },
+        select: { id: true, pin: true, forename: true, surname: true },
+        orderBy: { forename: 'asc' },
+      }),
     ])
     return NextResponse.json({
+      company,
       clients,
       sites,
       employees: employees.map((e) => ({ id: e.id, name: `${e.pin} — ${e.forename} ${e.surname}` })),

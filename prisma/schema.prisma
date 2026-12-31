@@ -49,7 +49,7 @@ model Branch {
 
 model Role {
   id          String   @id @default(cuid())
-  name        String   @unique // ADMIN, MANAGER, OPERATOR, FINANCE, HR
+  name        String   @unique // ADMIN, STAFF, CLIENT, SUBCONTRACTOR
   description String?
   permissions String   // JSON array of granular permission strings
   createdAt   DateTime @default(now())

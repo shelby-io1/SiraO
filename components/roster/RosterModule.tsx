@@ -15,7 +15,17 @@ import {
   MapPin,
   ChevronLeft,
   ChevronRight,
+  Filter,
+  Copy,
 } from 'lucide-react'
+import {
+  RosterFilterModal,
+  RosterCopyModal,
+  type BranchOption,
+  type GuardGroupOption,
+  type RosterFiltersState,
+  type RosterKind,
+} from './RosterModals'
 
 interface RosterModuleProps {
   activeSubTab: string
@@ -26,6 +36,8 @@ interface SiteOption {
   id: string
   sin: string
   name: string
+  siteGroup?: string | null
+  branchId?: string
   address: string | null
   postcode: string | null
   instructions: string | null
@@ -40,6 +52,9 @@ interface EmployeeOption {
   forename: string
   surname: string
   payRate: number
+  branchId?: string
+  guardGroupId?: string | null
+  guardGroup?: { id: string; name: string } | null
 }
 
 interface SubStaffOption {
@@ -76,11 +91,15 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
   const [sites, setSites] = useState<SiteOption[]>([])
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [subStaff, setSubStaff] = useState<SubStaffOption[]>([])
+  const [branches, setBranches] = useState<BranchOption[]>([])
+  const [guardGroups, setGuardGroups] = useState<GuardGroupOption[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [selectedSiteCardId, setSelectedSiteCardId] = useState('')
+  const [filterModalOpen, setFilterModalOpen] = useState(false)
+  const [copyModalOpen, setCopyModalOpen] = useState(false)
 
   // Week & Filters
   const getMondayIso = (refDate: Date) => {
@@ -101,10 +120,104 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
 
   const [dateFrom, setDateFrom] = useState(initialMonday)
   const [dateTo, setDateTo] = useState(addDaysIso(initialMonday, 6))
-  const [filterEmployee, setFilterEmployee] = useState('ALL')
+  const [filterBranch, setFilterBranch] = useState('ALL')
   const [filterClient, setFilterClient] = useState('ALL')
+  const [filterSiteGroup, setFilterSiteGroup] = useState('ALL')
+  const [filterSiteIds, setFilterSiteIds] = useState<string[]>([])
+  const [filterDutyType, setFilterDutyType] = useState('ALL')
+  const [filterStatus, setFilterStatus] = useState('ALL')
+  const [filterGuardGroup, setFilterGuardGroup] = useState('ALL')
+  const [filterEmployee, setFilterEmployee] = useState('ALL')
+  const [filterSubcontractor, setFilterSubcontractor] = useState('ALL')
+  const [filterSubStaffId, setFilterSubStaffId] = useState('ALL')
+  const [selectedDateOnly, setSelectedDateOnly] = useState(false)
+  const [employeesDiary, setEmployeesDiary] = useState(false)
   const [rosterViewMode, setRosterViewMode] = useState<'GRID' | 'LIST'>('GRID')
   const [onlyWithShifts, setOnlyWithShifts] = useState(true)
+
+  const currentRosterKind: RosterKind =
+    activeSubTab === 'STAFF_ROSTER'
+      ? 'STAFF'
+      : activeSubTab === 'SUB_ROSTER'
+        ? 'SUB'
+        : 'CLIENT'
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (filterBranch !== 'ALL') count++
+    if (filterClient !== 'ALL') count++
+    if (filterSiteGroup !== 'ALL') count++
+    if (filterSiteIds.length > 0) count++
+    if (filterDutyType !== 'ALL') count++
+    if (filterStatus !== 'ALL') count++
+    if (filterGuardGroup !== 'ALL') count++
+    if (filterEmployee !== 'ALL') count++
+    if (filterSubcontractor !== 'ALL') count++
+    if (filterSubStaffId !== 'ALL') count++
+    if (selectedDateOnly) count++
+    return count
+  }, [
+    filterBranch,
+    filterClient,
+    filterSiteGroup,
+    filterSiteIds,
+    filterDutyType,
+    filterStatus,
+    filterGuardGroup,
+    filterEmployee,
+    filterSubcontractor,
+    filterSubStaffId,
+    selectedDateOnly,
+  ])
+
+  const resetAllFilters = () => {
+    const mon = getMondayIso(new Date())
+    setFilterBranch('ALL')
+    setFilterClient('ALL')
+    setFilterSiteGroup('ALL')
+    setFilterSiteIds([])
+    setFilterDutyType('ALL')
+    setFilterStatus('ALL')
+    setFilterGuardGroup('ALL')
+    setFilterEmployee('ALL')
+    setFilterSubcontractor('ALL')
+    setFilterSubStaffId('ALL')
+    setSelectedDateOnly(false)
+    setEmployeesDiary(false)
+    setOnlyWithShifts(true)
+    setDateFrom(mon)
+    setDateTo(addDaysIso(mon, 6))
+  }
+
+  const handleApplyModalFilters = (next: RosterFiltersState) => {
+    setFilterBranch(next.branchId)
+    setFilterClient(next.clientId)
+    setFilterSiteGroup(next.siteGroup)
+    setFilterSiteIds(next.siteIds)
+    setFilterDutyType(next.dutyType)
+    setFilterStatus(next.status)
+    setFilterGuardGroup(next.guardGroupId)
+    setFilterEmployee(next.employeeId)
+    setFilterSubcontractor(next.subcontractorId)
+    setFilterSubStaffId(next.subcontractorEmployeeId)
+    setSelectedDateOnly(next.selectedDateOnly)
+    setEmployeesDiary(next.employeesDiary)
+    setOnlyWithShifts(!next.searchAllEmployees)
+    if (next.employeesDiary && (currentRosterKind === 'STAFF' || currentRosterKind === 'SUB')) {
+      setRosterViewMode('GRID')
+    }
+    if (next.weekDate) {
+      if (next.selectedDateOnly && currentRosterKind === 'CLIENT') {
+        setDateFrom(next.weekDate)
+        setDateTo(next.weekDate)
+      } else {
+        const mon = getMondayIso(new Date(`${next.weekDate}T00:00:00.000Z`))
+        setDateFrom(mon)
+        setDateTo(addDaysIso(mon, 6))
+      }
+    }
+    setFilterModalOpen(false)
+  }
 
   const weekDays = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
@@ -192,11 +305,15 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
       fetch('/api/sites?view=ACTIVE').then((r) => (r.ok ? r.json() : { sites: [] })),
       fetch('/api/employees?view=ACTIVE').then((r) => (r.ok ? r.json() : { employees: [] })),
       fetch('/api/subcontractors/staff?filter=ALL').then((r) => (r.ok ? r.json() : { staff: [] })),
-    ]).then(([sData, eData, subData]) => {
+      fetch('/api/branches').then((r) => (r.ok ? r.json() : { branches: [] })),
+      fetch('/api/groups').then((r) => (r.ok ? r.json() : { groups: [] })),
+    ]).then(([sData, eData, subData, bData, gData]) => {
       const sList: SiteOption[] = sData.sites || []
       setSites(sList)
       setEmployees(eData.employees || [])
       setSubStaff((subData.staff || []).filter((m: SubStaffOption) => m.approved))
+      setBranches(bData.branches || [])
+      setGuardGroups((gData.groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })))
       if (sList.length > 0) {
         setSelectedSiteCardId((prev) => prev || sList[0].id)
         setForm((prev) =>
@@ -219,8 +336,19 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
       const qs = new URLSearchParams({
         dateFrom,
         dateTo,
+        branchId: filterBranch,
+        clientId: filterClient,
+        siteGroup: filterSiteGroup,
+        dutyType: filterDutyType,
+        status: filterStatus,
+        guardGroupId: filterGuardGroup,
         employeeId: filterEmployee,
+        subcontractorId: filterSubcontractor,
+        subcontractorEmployeeId: filterSubStaffId,
       })
+      if (filterSiteIds.length > 0) {
+        qs.set('siteIds', filterSiteIds.join(','))
+      }
       const res = await fetch(`/api/shifts?${qs.toString()}`)
       if (res.ok) {
         const data = await res.json()
@@ -229,7 +357,20 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
     } finally {
       setLoading(false)
     }
-  }, [dateFrom, dateTo, filterEmployee])
+  }, [
+    dateFrom,
+    dateTo,
+    filterBranch,
+    filterClient,
+    filterSiteGroup,
+    filterSiteIds,
+    filterDutyType,
+    filterStatus,
+    filterGuardGroup,
+    filterEmployee,
+    filterSubcontractor,
+    filterSubStaffId,
+  ])
 
   useEffect(() => {
     if (activeSubTab !== 'ADD_SHIFT') {
@@ -620,17 +761,6 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
               </button>
             </div>
           )}
-          <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); if (['CLIENT_ROSTER', 'STAFF_ROSTER', 'SUB_ROSTER'].includes(activeSubTab)) setDateTo(addDaysIso(e.target.value, 6)) }} className="h-9 px-2.5 text-xs font-mono bg-white border border-slate-200 rounded-lg" />
-          <span className="text-xs text-slate-400">to</span>
-          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-9 px-2.5 text-xs font-mono bg-white border border-slate-200 rounded-lg" />
-          {activeSubTab === 'CLIENT_ROSTER' && (
-            <select value={filterClient} onChange={(e) => setFilterClient(e.target.value)} className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg">
-              <option value="ALL">All Clients</option>
-              {Array.from(new Map(sites.map((s) => [s.client.id, s.client])).values()).map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          )}
           {activeSubTab !== 'CLIENT_ROSTER' && (
             <select value={filterEmployee} onChange={(e) => setFilterEmployee(e.target.value)} className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg">
               <option value="ALL">All Officers</option>
@@ -638,17 +768,6 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
                 <option key={e.id} value={e.id}>{e.forename} {e.surname}</option>
               ))}
             </select>
-          )}
-          {['CLIENT_ROSTER', 'STAFF_ROSTER', 'SUB_ROSTER'].includes(activeSubTab) && (
-            <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyWithShifts}
-                onChange={(e) => setOnlyWithShifts(e.target.checked)}
-                className="rounded border-slate-300 text-teal-600"
-              />
-              With Shifts Only
-            </label>
           )}
           {['CLIENT_ROSTER', 'STAFF_ROSTER', 'SUB_ROSTER'].includes(activeSubTab) && (
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
@@ -666,7 +785,42 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
               </button>
             </div>
           )}
-          <button onClick={fetchShifts} className="erp-btn-secondary h-9">
+          <button
+            type="button"
+            onClick={() => setFilterModalOpen(true)}
+            className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border ${
+              activeFilterCount > 0
+                ? 'bg-teal-50 border-teal-300 text-teal-800 hover:bg-teal-100'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5 text-teal-600" />
+            Filter
+            {activeFilterCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-teal-600 text-white text-[10px] font-semibold">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCopyModalOpen(true)}
+            className="erp-btn-secondary h-9"
+          >
+            <Copy className="w-3.5 h-3.5 text-teal-600" />
+            Copy Roster
+          </button>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="h-9 px-2.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+              title="Reset all filters"
+            >
+              <X className="w-3.5 h-3.5" /> Reset
+            </button>
+          )}
+          <button onClick={fetchShifts} className="erp-btn-secondary h-9" title="Refresh">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button onClick={() => onSubTabChange('ADD_SHIFT')} className="erp-btn-primary h-9">
@@ -745,7 +899,10 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
               <tbody className="divide-y divide-slate-200 text-xs">
                 {(() => {
                   const filteredSites = sites.filter((site) => {
+                    if (filterBranch !== 'ALL' && site.branchId && site.branchId !== filterBranch) return false
                     if (filterClient !== 'ALL' && site.client.id !== filterClient) return false
+                    if (filterSiteGroup !== 'ALL' && (site.siteGroup || '') !== filterSiteGroup) return false
+                    if (filterSiteIds.length > 0 && !filterSiteIds.includes(site.id)) return false
                     if (!onlyWithShifts) return true
                     return visibleShifts.some((s) => s.site.id === site.id)
                   })
@@ -864,6 +1021,8 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
               <tbody className="divide-y divide-slate-200 text-xs">
                 {employees
                   .filter((emp) => {
+                    if (filterBranch !== 'ALL' && emp.branchId && emp.branchId !== filterBranch) return false
+                    if (filterGuardGroup !== 'ALL' && (emp.guardGroupId || emp.guardGroup?.id || '') !== filterGuardGroup) return false
                     if (filterEmployee !== 'ALL' && emp.id !== filterEmployee) return false
                     if (!onlyWithShifts) return true
                     return shifts.some((s) => s.employee?.id === emp.id)
@@ -958,7 +1117,14 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs">
-                {subStaff.map((member) => (
+                {subStaff
+                  .filter((member) => {
+                    if (filterSubcontractor !== 'ALL' && member.subcontractor.id !== filterSubcontractor) return false
+                    if (filterSubStaffId !== 'ALL' && member.id !== filterSubStaffId) return false
+                    if (!onlyWithShifts) return true
+                    return shifts.some((s) => s.subcontractorEmployee?.id === member.id)
+                  })
+                  .map((member) => (
                   <tr key={member.id} className="divide-x divide-slate-200/80 align-top hover:bg-slate-50/40">
                     <td className="p-3 bg-slate-50/40">
                       <div className="font-semibold text-slate-900">
@@ -1114,6 +1280,62 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
         </div>
       </div>
       )}
+      {/* FILTER & COPY ROSTER MODALS */}
+      <RosterFilterModal
+        open={filterModalOpen}
+        rosterKind={currentRosterKind}
+        branches={branches}
+        guardGroups={guardGroups}
+        sites={sites}
+        employees={employees}
+        subStaff={subStaff}
+        initialFilters={{
+          branchId: filterBranch,
+          clientId: filterClient,
+          siteGroup: filterSiteGroup,
+          siteIds: filterSiteIds,
+          dutyType: filterDutyType,
+          weekDate: dateFrom,
+          selectedDateOnly,
+          status: filterStatus,
+          employeesDiary,
+          searchAllEmployees: !onlyWithShifts,
+          guardGroupId: filterGuardGroup,
+          employeeId: filterEmployee,
+          subcontractorId: filterSubcontractor,
+          subcontractorEmployeeId: filterSubStaffId,
+        }}
+        onApply={handleApplyModalFilters}
+        onReset={() => {
+          resetAllFilters()
+          setFilterModalOpen(false)
+        }}
+        onClose={() => setFilterModalOpen(false)}
+      />
+
+      <RosterCopyModal
+        open={copyModalOpen}
+        rosterKind={currentRosterKind}
+        sourceWeekStart={dateFrom}
+        branches={branches}
+        guardGroups={guardGroups}
+        sites={sites}
+        employees={employees}
+        subStaff={subStaff}
+        onCopied={({ createdCount, skippedCount, targetWeekStart }) => {
+          setCopyModalOpen(false)
+          setDateFrom(targetWeekStart)
+          setDateTo(addDaysIso(targetWeekStart, 6))
+          setSelectedDateOnly(false)
+          setNotice({
+            type: 'ok',
+            text: `Copied ${createdCount} shift${createdCount === 1 ? '' : 's'} into week of ${targetWeekStart}${
+              skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped)` : ''
+            }.`,
+          })
+        }}
+        onClose={() => setCopyModalOpen(false)}
+      />
     </div>
   )
 }

@@ -3,6 +3,48 @@ import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/apiAuth'
 import { hashPassword, logAudit } from '@/lib/auth'
 
+const CORE_USER_ROLES = [
+  {
+    name: 'ADMIN',
+    description: 'Full system access across all branches, finance, permissions, and settings',
+    permissions: JSON.stringify(['*']),
+  },
+  {
+    name: 'STAFF',
+    description: 'Staff member access for roster, attendance book-on/off, check calls, events, and compliance',
+    permissions: JSON.stringify([
+      'dashboard:read', 'roster:read', 'calls:read', 'calls:write',
+      'events:read', 'events:write', 'compliance:read',
+    ]),
+  },
+  {
+    name: 'CLIENT',
+    description: 'Client portal access for sites, roster, events, and reports',
+    permissions: JSON.stringify([
+      'dashboard:read', 'sites:read', 'roster:read', 'events:read', 'reports:read',
+    ]),
+  },
+  {
+    name: 'SUBCONTRACTOR',
+    description: 'Subcontractor partner access for workforce, roster, and compliance',
+    permissions: JSON.stringify([
+      'dashboard:read', 'workforce:read', 'roster:read', 'compliance:read',
+    ]),
+  },
+] as const
+
+const ROLE_ORDER = ['ADMIN', 'STAFF', 'CLIENT', 'SUBCONTRACTOR']
+
+async function ensureCoreRoles() {
+  for (const role of CORE_USER_ROLES) {
+    await prisma.role.upsert({
+      where: { name: role.name },
+      update: {},
+      create: role,
+    })
+  }
+}
+
 function parseConfigs(rows: { category: string; name: string }[]) {
   const configs: Record<string, Record<string, string>> = {}
   for (const row of rows) {
@@ -34,13 +76,18 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  const [users, roles, branches, sessions, allSettings, company] = await Promise.all([
+  await ensureCoreRoles()
+
+  const [users, rawRoles, branches, sessions, allSettings, company] = await Promise.all([
     prisma.user.findMany({
       where: { deletedAt: null },
       include: { role: true, branch: true },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.role.findMany({ orderBy: { name: 'asc' } }),
+    prisma.role.findMany({
+      where: { name: { not: 'MANAGER' } },
+      orderBy: { name: 'asc' },
+    }),
     prisma.branch.findMany({ where: { deletedAt: null }, orderBy: { name: 'asc' } }),
     prisma.session.findMany({
       include: { user: { select: { username: true, fullName: true } } },
@@ -49,6 +96,15 @@ export async function GET(req: NextRequest) {
     prisma.masterSetting.findMany({ orderBy: [{ category: 'asc' }, { name: 'asc' }] }),
     prisma.company.findFirst(),
   ])
+
+  const roles = [...rawRoles].sort((a, b) => {
+    const ai = ROLE_ORDER.indexOf(a.name)
+    const bi = ROLE_ORDER.indexOf(b.name)
+    if (ai !== -1 && bi !== -1) return ai - bi
+    if (ai !== -1) return -1
+    if (bi !== -1) return 1
+    return a.name.localeCompare(b.name)
+  })
 
   return NextResponse.json({
     users: users.map((u) => ({
@@ -87,6 +143,11 @@ export async function POST(req: NextRequest) {
 
       if (!username || !email || !fullName || !password || !roleId) {
         return NextResponse.json({ error: 'All user fields are required.' }, { status: 400 })
+      }
+
+      const selectedRole = await prisma.role.findUnique({ where: { id: roleId } })
+      if (!selectedRole || !ROLE_ORDER.includes(selectedRole.name)) {
+        return NextResponse.json({ error: 'Invalid role selected.' }, { status: 400 })
       }
 
       const passwordHash = await hashPassword(password)

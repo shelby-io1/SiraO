@@ -169,23 +169,11 @@ export default function Sidebar({
           className="flex items-center gap-2.5 text-left group"
           title="SiraO Security ERP"
         >
-          <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center shrink-0 shadow-sm">
-            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
-              <path
-                d="M12 3L4 6.5V12.5C4 16.9 7.4 20.6 12 22C16.6 20.6 20 16.9 20 12.5V6.5L12 3Z"
-                stroke="#F8FAFC"
-                strokeWidth="2"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M9 12.2L11.1 14.3L15.3 9.8"
-                stroke="#2DD4BF"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          <img
+            src="/logo.png"
+            alt="SiraO Security ERP"
+            className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-sm ring-1 ring-slate-900/10"
+          />
           {!collapsed && (
             <div className="leading-tight">
               <div className="text-[15px] font-bold tracking-tight text-slate-900">SiraO</div>

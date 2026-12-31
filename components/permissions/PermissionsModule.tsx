@@ -24,6 +24,8 @@ interface AdminData {
   sessions: { id: string; ipAddress: string | null; createdAt: string; expiresAt: string; user: { username: string; fullName: string } }[]
 }
 
+const ASSIGNABLE_ROLES = ['ADMIN', 'STAFF', 'CLIENT', 'SUBCONTRACTOR']
+
 export default function PermissionsModule({ activeSubTab }: PermissionsModuleProps) {
   const [data, setData] = useState<AdminData | null>(null)
   const [showAddUser, setShowAddUser] = useState(false)
@@ -37,10 +39,11 @@ export default function PermissionsModule({ activeSubTab }: PermissionsModulePro
     if (res.ok) {
       const json: AdminData = await res.json()
       setData(json)
-      if (json.roles.length > 0) {
+      const assignable = json.roles.filter((r) => ASSIGNABLE_ROLES.includes(r.name))
+      if (assignable.length > 0) {
         setForm((p) => ({
           ...p,
-          roleId: p.roleId || json.roles[0].id,
+          roleId: assignable.some((r) => r.id === p.roleId) ? p.roleId : assignable[0].id,
           branchId: p.branchId || json.branches[0]?.id || '',
         }))
       }
@@ -259,9 +262,11 @@ export default function PermissionsModule({ activeSubTab }: PermissionsModulePro
               <input type="email" required placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full h-9 px-3 text-sm border rounded-lg" />
               <input type="password" required placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full h-9 px-3 text-sm border rounded-lg" />
               <select value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })} className="w-full h-9 px-3 text-sm bg-white border rounded-lg">
-                {(data?.roles || []).map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
+                {(data?.roles || [])
+                  .filter((r) => ASSIGNABLE_ROLES.includes(r.name))
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
               </select>
               <select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className="w-full h-9 px-3 text-sm bg-white border rounded-lg">
                 {(data?.branches || []).map((b) => (
