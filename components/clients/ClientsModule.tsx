@@ -11,11 +11,23 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Users,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface ClientsModuleProps {
   activeSubTab: string
   onSubTabChange: (subTab: string) => void
+}
+
+interface ClientContactRecord {
+  id: string
+  name: string
+  role: string
+  phone: string | null
+  email: string | null
+  isPrimary: boolean
+  notes: string | null
 }
 
 interface ClientRecord {
@@ -29,7 +41,7 @@ interface ClientRecord {
   address: string | null
   notes: string | null
   status: string
-  _count?: { sites: number }
+  _count?: { sites: number; contacts?: number }
 }
 
 export default function ClientsModule({ activeSubTab, onSubTabChange }: ClientsModuleProps) {
@@ -40,6 +52,15 @@ export default function ClientsModule({ activeSubTab, onSubTabChange }: ClientsM
 
   // Add / Edit form state
   const [editing, setEditing] = useState<ClientRecord | null>(null)
+  const [contactsFor, setContactsFor] = useState<ClientRecord | null>(null)
+  const [contacts, setContacts] = useState<ClientContactRecord[]>([])
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    role: 'Operations',
+    phone: '',
+    email: '',
+    isPrimary: false,
+  })
   const [form, setForm] = useState({
     code: '',
     name: '',
@@ -149,6 +170,49 @@ export default function ClientsModule({ activeSubTab, onSubTabChange }: ClientsM
       setNotice({ type: 'ok', text: `"${client.name}" restored.` })
       fetchClients()
     }
+  }
+
+  const openContacts = async (client: ClientRecord) => {
+    setContactsFor(client)
+    setContacts([])
+    const res = await fetch(`/api/clients/${client.id}/contacts`)
+    if (res.ok) setContacts((await res.json()).contacts || [])
+  }
+
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!contactsFor) return
+    const res = await fetch(`/api/clients/${contactsFor.id}/contacts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(contactForm),
+    })
+    if (res.ok) {
+      toast.success('Contact added to directory.')
+      setContactForm({ name: '', role: 'Operations', phone: '', email: '', isPrimary: false })
+      openContacts(contactsFor)
+      fetchClients()
+    }
+  }
+
+  const handleSetPrimaryContact = async (contactId: string) => {
+    if (!contactsFor) return
+    await fetch(`/api/clients/${contactsFor.id}/contacts`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contactId, isPrimary: true }),
+    })
+    openContacts(contactsFor)
+  }
+
+  const handleDeleteContact = async (contactId: string) => {
+    if (!contactsFor) return
+    await fetch(`/api/clients/${contactsFor.id}/contacts?contactId=${encodeURIComponent(contactId)}`, {
+      method: 'DELETE',
+    })
+    toast.success('Contact removed.')
+    openContacts(contactsFor)
+    fetchClients()
   }
 
   const openEdit = (client: ClientRecord) => {
@@ -390,6 +454,14 @@ export default function ClientsModule({ activeSubTab, onSubTabChange }: ClientsM
                         ) : (
                           <>
                             <button
+                              onClick={() => openContacts(c)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-[11px] font-medium text-slate-600"
+                              title="Manage client contact directory"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              Contacts ({c._count?.contacts ?? 0})
+                            </button>
+                            <button
                               onClick={() => openEdit(c)}
                               className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                               title="Edit client"
@@ -473,6 +545,86 @@ export default function ClientsModule({ activeSubTab, onSubTabChange }: ClientsM
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* CLIENT CONTACT DIRECTORY MODAL */}
+      {contactsFor && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-2xl p-6 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Contact Directory — {contactsFor.name}</h3>
+                <p className="text-[11px] text-slate-500">Manage multiple operations, billing, and emergency contacts</p>
+              </div>
+              <button type="button" onClick={() => setContactsFor(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddContact} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 items-end">
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Name *</label>
+                <input required value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} className="w-full h-8 px-2.5 text-xs bg-white border rounded-md" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Role</label>
+                <select value={contactForm.role} onChange={(e) => setContactForm({ ...contactForm, role: e.target.value })} className="w-full h-8 px-2 text-xs bg-white border rounded-md">
+                  <option>Operations</option>
+                  <option>Billing</option>
+                  <option>Site Manager</option>
+                  <option>Emergency</option>
+                  <option>Director</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Phone / Email</label>
+                <div className="flex gap-1">
+                  <input placeholder="Phone" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-1/2 h-8 px-2 text-[11px] font-mono bg-white border rounded-md" />
+                  <input type="email" placeholder="Email" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-1/2 h-8 px-2 text-[11px] bg-white border rounded-md" />
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                  <input type="checkbox" checked={contactForm.isPrimary} onChange={(e) => setContactForm({ ...contactForm, isPrimary: e.target.checked })} />
+                  Primary
+                </label>
+                <button type="submit" className="erp-btn-primary h-8 text-xs flex-1">
+                  <Plus className="w-3.5 h-3.5" /> Add
+                </button>
+              </div>
+            </form>
+
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+              {contacts.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">No extra contacts added yet.</div>
+              ) : (
+                contacts.map((ct) => (
+                  <div key={ct.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-900">{ct.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">{ct.role}</span>
+                        {ct.isPrimary && <span className="erp-pill-active text-[10px] py-0">Primary</span>}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                        {ct.phone || '—'} {ct.email ? `· ${ct.email}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {!ct.isPrimary && (
+                        <button type="button" onClick={() => handleSetPrimaryContact(ct.id)} className="erp-btn-secondary py-1 px-2 text-[11px]">
+                          Make Primary
+                        </button>
+                      )}
+                      <button type="button" onClick={() => handleDeleteContact(ct.id)} className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

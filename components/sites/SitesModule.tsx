@@ -13,11 +13,24 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Layers,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface SitesModuleProps {
   activeSubTab: string
   onSubTabChange: (subTab: string) => void
+}
+
+interface SitePositionRecord {
+  id: string
+  roleName: string
+  requiredCount: number
+  shiftPattern: string
+  requiredLicence: string | null
+  payRate: number
+  billRate: number
+  notes: string | null
 }
 
 interface SiteRecord {
@@ -35,6 +48,7 @@ interface SiteRecord {
   status: string
   clientId: string
   client: { id: string; name: string }
+  _count?: { positions?: number }
 }
 
 interface ClientOption {
@@ -49,6 +63,16 @@ export default function SitesModule({ activeSubTab, onSubTabChange }: SitesModul
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [editing, setEditing] = useState<SiteRecord | null>(null)
+  const [positionsFor, setPositionsFor] = useState<SiteRecord | null>(null)
+  const [positions, setPositions] = useState<SitePositionRecord[]>([])
+  const [posForm, setPosForm] = useState({
+    roleName: 'Static Guard',
+    requiredCount: '1',
+    shiftPattern: 'Day 08:00–20:00',
+    requiredLicence: 'SIA Door Supervision',
+    payRate: '12.50',
+    billRate: '18.00',
+  })
   const [saving, setSaving] = useState(false)
 
   const [form, setForm] = useState({
@@ -198,6 +222,48 @@ export default function SitesModule({ activeSubTab, onSubTabChange }: SitesModul
       setNotice({ type: 'ok', text: `"${site.name}" restored.` })
       fetchSites()
     }
+  }
+
+  const openPositions = async (site: SiteRecord) => {
+    setPositionsFor(site)
+    setPositions([])
+    setPosForm((p) => ({
+      ...p,
+      payRate: String(site.defaultPay),
+      billRate: String(site.defaultBill),
+    }))
+    const res = await fetch(`/api/sites/${site.id}/positions`)
+    if (res.ok) setPositions((await res.json()).positions || [])
+  }
+
+  const handleAddPosition = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!positionsFor) return
+    const res = await fetch(`/api/sites/${positionsFor.id}/positions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...posForm,
+        requiredCount: Number(posForm.requiredCount) || 1,
+        payRate: Number(posForm.payRate) || 0,
+        billRate: Number(posForm.billRate) || 0,
+      }),
+    })
+    if (res.ok) {
+      toast.success('Staffing position added.')
+      openPositions(positionsFor)
+      fetchSites()
+    }
+  }
+
+  const handleDeletePosition = async (positionId: string) => {
+    if (!positionsFor) return
+    await fetch(`/api/sites/${positionsFor.id}/positions?positionId=${encodeURIComponent(positionId)}`, {
+      method: 'DELETE',
+    })
+    toast.success('Position removed.')
+    openPositions(positionsFor)
+    fetchSites()
   }
 
   const openEdit = (site: SiteRecord) => {
@@ -459,6 +525,14 @@ export default function SitesModule({ activeSubTab, onSubTabChange }: SitesModul
                           </button>
                         ) : (
                           <>
+                            <button
+                              onClick={() => openPositions(s)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-[11px] font-medium text-slate-600"
+                              title="Staffing requirements matrix"
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              Positions ({s._count?.positions ?? 0})
+                            </button>
                             <button onClick={() => openEdit(s)} className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100" title="Edit">
                               <Edit3 className="w-4 h-4" />
                             </button>
@@ -521,6 +595,96 @@ export default function SitesModule({ activeSubTab, onSubTabChange }: SitesModul
               <button type="submit" disabled={saving} className="erp-btn-primary">{saving ? 'Saving...' : 'Save Changes'}</button>
             </div>
           </form>
+        </div>
+      )}
+      {/* STAFFING REQUIREMENTS MATRIX MODAL */}
+      {positionsFor && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-3xl p-6 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Staffing Requirements Matrix — {positionsFor.name}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Total required headcount:{' '}
+                  <strong className="font-mono text-teal-700">
+                    {positions.reduce((sum, p) => sum + p.requiredCount, 0)} officer(s)
+                  </strong>
+                </p>
+              </div>
+              <button type="button" onClick={() => setPositionsFor(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddPosition} className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 items-end">
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-medium text-slate-600">Role / Position *</label>
+                <input required value={posForm.roleName} onChange={(e) => setPosForm({ ...posForm, roleName: e.target.value })} className="w-full h-8 px-2.5 text-xs bg-white border rounded-md" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Headcount</label>
+                <input type="number" min="1" value={posForm.requiredCount} onChange={(e) => setPosForm({ ...posForm, requiredCount: e.target.value })} className="w-full h-8 px-2 text-xs font-mono bg-white border rounded-md" />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-medium text-slate-600">Shift Pattern</label>
+                <input value={posForm.shiftPattern} onChange={(e) => setPosForm({ ...posForm, shiftPattern: e.target.value })} placeholder="Day 08:00–20:00" className="w-full h-8 px-2 text-xs bg-white border rounded-md" />
+              </div>
+              <button type="submit" className="erp-btn-primary h-8 text-xs">
+                <Plus className="w-3.5 h-3.5" /> Add
+              </button>
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-medium text-slate-600">Required Licence</label>
+                <input value={posForm.requiredLicence} onChange={(e) => setPosForm({ ...posForm, requiredLicence: e.target.value })} className="w-full h-8 px-2 text-xs bg-white border rounded-md" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Pay £/hr</label>
+                <input type="number" step="0.25" value={posForm.payRate} onChange={(e) => setPosForm({ ...posForm, payRate: e.target.value })} className="w-full h-8 px-2 text-xs font-mono bg-white border rounded-md" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-600">Bill £/hr</label>
+                <input type="number" step="0.25" value={posForm.billRate} onChange={(e) => setPosForm({ ...posForm, billRate: e.target.value })} className="w-full h-8 px-2 text-xs font-mono bg-white border rounded-md" />
+              </div>
+            </form>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase text-slate-500">
+                    <th className="py-2.5 px-3">Role / Position</th>
+                    <th className="py-2.5 px-3 text-center">Qty</th>
+                    <th className="py-2.5 px-3">Shift Pattern</th>
+                    <th className="py-2.5 px-3">Required Licence</th>
+                    <th className="py-2.5 px-3 text-right">Pay / Bill</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {positions.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-slate-400">No positions defined yet.</td></tr>
+                  ) : (
+                    positions.map((pos) => (
+                      <tr key={pos.id} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">{pos.roleName}</td>
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-teal-700">{pos.requiredCount}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-700">{pos.shiftPattern}</td>
+                        <td className="py-2.5 px-3 text-slate-600">{pos.requiredLicence || '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                          £{pos.payRate.toFixed(2)} / £{pos.billRate.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button type="button" onClick={() => handleDeletePosition(pos.id)} className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

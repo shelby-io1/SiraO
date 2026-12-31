@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { ShieldCheck, Plus, Search, Trash2, CheckCircle2, X } from 'lucide-react'
+import SubcontractorDocumentsPanel from '@/components/workforce/SubcontractorDocumentsPanel'
 
 interface DocRecord {
   id: string
@@ -23,6 +24,7 @@ interface EmployeeOption {
 }
 
 export default function ComplianceModule() {
+  const [scope, setScope] = useState<'EMPLOYEES' | 'SUBCONTRACTORS'>('EMPLOYEES')
   const [documents, setDocuments] = useState<DocRecord[]>([])
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [docType, setDocType] = useState('ALL')
@@ -105,8 +107,48 @@ export default function ComplianceModule() {
     fetchDocs()
   }
 
+  if (scope === 'SUBCONTRACTORS') {
+    return (
+      <div className="space-y-4">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setScope('EMPLOYEES')}
+            className="px-3 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900"
+          >
+            Employee Compliance
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('SUBCONTRACTORS')}
+            className="px-3 py-1.5 rounded-md font-medium bg-slate-900 text-white"
+          >
+            Subcontractor Compliance
+          </button>
+        </div>
+        <SubcontractorDocumentsPanel />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-5">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+        <button
+          type="button"
+          onClick={() => setScope('EMPLOYEES')}
+          className="px-3 py-1.5 rounded-md font-medium bg-slate-900 text-white"
+        >
+          Employee Compliance
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope('SUBCONTRACTORS')}
+          className="px-3 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900"
+        >
+          Subcontractor Compliance
+        </button>
+      </div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Compliance &amp; Vetting Hub</h1>

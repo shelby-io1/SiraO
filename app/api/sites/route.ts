@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
     include: {
       client: { select: { id: true, name: true } },
       branch: { select: { id: true, name: true } },
+      _count: { select: { positions: true } },
     },
     orderBy: { name: 'asc' },
   })

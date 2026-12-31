@@ -194,8 +194,8 @@ async function main() {
     return `SubDoc ${created.subDocId} created & verified`
   })
 
-  // 5. Client & Site CRUD
-  await test('Clients & Sites: Create client and linked site', async () => {
+  // 5. Client & Site CRUD + Multi-Contact Directory + Staffing Matrix
+  await test('Clients & Sites: Create client, multi-contacts, linked site, and staffing positions matrix', async () => {
     const cl = await api('/api/clients', {
       method: 'POST',
       body: JSON.stringify({ name: `IntTest Client ${Date.now()}`, vatRate: 20 }),
@@ -203,17 +203,33 @@ async function main() {
     assert(cl.status === 201, `Client create failed: ${cl.status} ${cl.text}`)
     created.clientId = cl.json.client.id
 
+    const ct = await api(`/api/clients/${created.clientId}/contacts`, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Jane Ops', role: 'Operations', phone: '02080001111', isPrimary: true }),
+    })
+    assert(ct.status === 201, `Client contact create failed: ${ct.status} ${ct.text}`)
+    const ctList = await api(`/api/clients/${created.clientId}/contacts`)
+    assert(ctList.ok && ctList.json.contacts.length === 1, 'Expected 1 client contact')
+
     const st = await api('/api/sites', {
       method: 'POST',
       body: JSON.stringify({ name: 'IntTest Site Alpha', clientId: created.clientId, defaultPay: 12, defaultBill: 18 }),
     })
     assert(st.status === 201, `Site create failed: ${st.status} ${st.text}`)
     created.siteId = st.json.site.id
-    return `Client=${created.clientId}, Site=${created.siteId}`
+
+    const pos = await api(`/api/sites/${created.siteId}/positions`, {
+      method: 'POST',
+      body: JSON.stringify({ roleName: 'Door Supervisor', requiredCount: 2, shiftPattern: 'Night 20:00–08:00', payRate: 14, billRate: 21 }),
+    })
+    assert(pos.status === 201, `Site position create failed: ${pos.status} ${pos.text}`)
+    const posList = await api(`/api/sites/${created.siteId}/positions`)
+    assert(posList.ok && posList.json.positions.length === 1, 'Expected 1 site position')
+    return `Client=${created.clientId} (1 contact), Site=${created.siteId} (1 position)`
   })
 
-  // 6. Shift scheduling + conflict detection + holiday conflict validation
-  await test('Roster: Shift creation, time overlap conflict (409), and approved holiday conflict (409)', async () => {
+  // 6. Shift scheduling + conflict detection + holiday conflict validation (POST + PATCH) + batch template
+  await test('Roster: Overlap (409), holiday conflict on POST & PATCH (409), and Different Multiple Shifts batch', async () => {
     const dateStr = '2027-02-15'
     const sh1 = await api('/api/shifts', {
       method: 'POST',
@@ -273,8 +289,44 @@ async function main() {
         endTime: '16:00',
       }),
     })
-    assert(holClash.status === 409, `Expected 409 holiday conflict, got ${holClash.status}`)
-    return 'Both overlap (409) and approved-holiday (409) conflicts enforced'
+    assert(holClash.status === 409, `Expected 409 holiday conflict on POST, got ${holClash.status}`)
+
+    // Open shift created on holiday date, then try assigning employee via PATCH → must return 409!
+    const openSh = await api('/api/shifts', {
+      method: 'POST',
+      body: JSON.stringify({
+        siteId: created.siteId,
+        employeeId: null,
+        startDate: holDate,
+        endDate: holDate,
+        startTime: '08:00',
+        endTime: '16:00',
+      }),
+    })
+    assert(openSh.status === 201, `Open shift create failed: ${openSh.status}`)
+    const openId = openSh.json.shifts[0].id
+    const patchHolidayClash = await api(`/api/shifts/${openId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ employeeId: created.employeeId }),
+    })
+    assert(patchHolidayClash.status === 409, `Expected 409 holiday conflict on PATCH, got ${patchHolidayClash.status}`)
+    await api(`/api/shifts/${openId}`, { method: 'DELETE' })
+
+    // Batch template create (2 different shifts on different days)
+    const batch = await api('/api/shifts/batch', {
+      method: 'POST',
+      body: JSON.stringify({
+        shifts: [
+          { siteId: created.siteId, employeeId: null, shiftDate: '2027-02-22', startTime: '08:00', endTime: '20:00', dutyType: 'Static Guarding' },
+          { siteId: created.siteId, employeeId: null, shiftDate: '2027-02-23', startTime: '20:00', endTime: '08:00', dutyType: 'Night Patrol' },
+        ],
+      }),
+    })
+    assert(batch.status === 201 && batch.json.count === 2, `Batch template failed: ${batch.status} ${batch.text}`)
+    for (const s of batch.json.shifts) {
+      await api(`/api/shifts/${s.id}`, { method: 'DELETE' })
+    }
+    return 'Overlap, POST/PATCH holiday conflicts (409), and batch template OK'
   })
 
   // 7. Attendance & Check Calls

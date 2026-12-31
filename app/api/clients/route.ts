@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     },
     include: {
       branch: { select: { id: true, name: true } },
-      _count: { select: { sites: true } },
+      _count: { select: { sites: true, contacts: true } },
     },
     orderBy: { name: 'asc' },
   })

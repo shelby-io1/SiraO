@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { FileText, Upload, Trash2, CheckCircle2, AlertCircle, X } from 'lucide-react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { FileText, Upload, Trash2, Search } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface SubDocRecord {
   id: string
@@ -25,12 +26,22 @@ interface SubStaffLite {
   subcontractor?: { id: string; companyName: string }
 }
 
+function getExpiryBadge(expiryDate: string | null) {
+  if (!expiryDate) return { status: 'NO_DATE', label: 'No expiry', cls: 'text-slate-400' }
+  const days = Math.ceil((new Date(expiryDate).getTime() - Date.now()) / 86400000)
+  if (days < 0) return { status: 'EXPIRED', label: `Expired (${Math.abs(days)}d)`, cls: 'erp-pill-danger' }
+  if (days <= 30) return { status: 'EXPIRING', label: `${expiryDate.slice(0, 10)} (${days}d)`, cls: 'erp-pill-warning' }
+  return { status: 'VALID', label: expiryDate.slice(0, 10), cls: 'text-slate-600' }
+}
+
 export default function SubcontractorDocumentsPanel() {
   const [docs, setDocs] = useState<SubDocRecord[]>([])
   const [staff, setStaff] = useState<SubStaffLite[]>([])
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [search, setSearch] = useState('')
+  const [typeFilter, setTypeFilter] = useState('ALL')
+  const [expiryFilter, setExpiryFilter] = useState('ALL')
   const [form, setForm] = useState({
     subcontractorEmployeeId: '',
     docType: 'SIA',
@@ -57,11 +68,36 @@ export default function SubcontractorDocumentsPanel() {
     loadData()
   }, [loadData])
 
+  const stats = useMemo(() => {
+    let expired = 0
+    let expiring = 0
+    let verified = 0
+    for (const d of docs) {
+      if (d.verified) verified++
+      const b = getExpiryBadge(d.expiryDate)
+      if (b.status === 'EXPIRED') expired++
+      if (b.status === 'EXPIRING') expiring++
+    }
+    return { total: docs.length, verified, expired, expiring }
+  }, [docs])
+
+  const filteredDocs = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return docs.filter((d) => {
+      if (typeFilter !== 'ALL' && d.docType !== typeFilter) return false
+      if (expiryFilter !== 'ALL' && getExpiryBadge(d.expiryDate).status !== expiryFilter) return false
+      if (q) {
+        const hay = `${d.subcontractorEmployee.forename} ${d.subcontractorEmployee.surname} ${d.subcontractorEmployee.subcontractor.companyName} ${d.docType} ${d.docNumber || ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [docs, typeFilter, expiryFilter, search])
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form.subcontractorEmployeeId) return
     setBusy(true)
-    setNotice(null)
     try {
       let filePath: string | null = null
       if (selectedFile) {
@@ -70,7 +106,7 @@ export default function SubcontractorDocumentsPanel() {
         const upRes = await fetch('/api/uploads', { method: 'POST', body: fd })
         if (!upRes.ok) {
           const err = await upRes.json().catch(() => ({}))
-          setNotice({ type: 'err', text: err.error || 'Upload failed.' })
+          toast.error(err.error || 'Upload failed.')
           setBusy(false)
           return
         }
@@ -82,10 +118,12 @@ export default function SubcontractorDocumentsPanel() {
         body: JSON.stringify({ ...form, filePath, verified: true }),
       })
       if (res.ok) {
-        setNotice({ type: 'ok', text: 'Subcontractor document uploaded & verified.' })
+        toast.success('Subcontractor compliance document saved.')
         setForm((p) => ({ ...p, docNumber: '', expiryDate: '' }))
         setSelectedFile(null)
         loadData()
+      } else {
+        toast.error('Failed to save subcontractor document.')
       }
     } finally {
       setBusy(false)
@@ -93,38 +131,90 @@ export default function SubcontractorDocumentsPanel() {
   }
 
   const handleToggleVerify = async (doc: SubDocRecord) => {
-    await fetch('/api/subcontractors/documents', {
+    const res = await fetch('/api/subcontractors/documents', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: doc.id, verified: !doc.verified }),
     })
-    loadData()
+    if (res.ok) {
+      toast.success(doc.verified ? 'Marked pending verification.' : 'Document verified.')
+      loadData()
+    }
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this subcontractor document?')) return
-    await fetch(`/api/subcontractors/documents?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
-    loadData()
+    const res = await fetch(`/api/subcontractors/documents?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    if (res.ok) {
+      toast.success('Subcontractor document deleted.')
+      loadData()
+    }
   }
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Subcontractor Staff Documents</h1>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Upload, verify, and monitor compliance documents for subcontractor officers.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Subcontractor Staff Compliance &amp; Documents</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Upload, verify, and track SIA, visa, passport, vetting, and training expiry for subcontractor officers.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+          >
+            <option value="ALL">All Types</option>
+            <option value="SIA">SIA Licence</option>
+            <option value="VISA">Visa</option>
+            <option value="PASSPORT">Passport</option>
+            <option value="SHARECODE">Share Code</option>
+            <option value="VETTING">Vetting Form</option>
+            <option value="TRAINING">Training</option>
+          </select>
+          <select
+            value={expiryFilter}
+            onChange={(e) => setExpiryFilter(e.target.value)}
+            className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+          >
+            <option value="ALL">All Expiry States</option>
+            <option value="EXPIRED">Expired</option>
+            <option value="EXPIRING">Expiring (≤30d)</option>
+            <option value="VALID">Valid (&gt;30d)</option>
+          </select>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search officer or agency..."
+              className="h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg w-48"
+            />
+          </div>
+        </div>
       </div>
 
-      {notice && (
-        <div className={`p-3 rounded-lg text-xs flex items-center justify-between ${notice.type === 'ok' ? 'bg-teal-50 text-teal-800 border border-teal-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-          <div className="flex items-center gap-2">
-            {notice.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{notice.text}</span>
-          </div>
-          <button onClick={() => setNotice(null)}><X className="w-3.5 h-3.5" /></button>
+      {/* Compliance KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="erp-card p-3.5">
+          <div className="text-[11px] text-slate-500">Total Sub Docs</div>
+          <div className="text-xl font-semibold text-slate-900 font-mono mt-0.5">{stats.total}</div>
         </div>
-      )}
+        <div className="erp-card p-3.5">
+          <div className="text-[11px] text-slate-500">Verified</div>
+          <div className="text-xl font-semibold text-teal-700 font-mono mt-0.5">{stats.verified}</div>
+        </div>
+        <div className="erp-card p-3.5">
+          <div className="text-[11px] text-slate-500">Expiring ≤ 30d</div>
+          <div className="text-xl font-semibold text-amber-600 font-mono mt-0.5">{stats.expiring}</div>
+        </div>
+        <div className="erp-card p-3.5">
+          <div className="text-[11px] text-slate-500">Expired</div>
+          <div className="text-xl font-semibold text-rose-600 font-mono mt-0.5">{stats.expired}</div>
+        </div>
+      </div>
 
       <form onSubmit={handleUpload} className="erp-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
         <div className="space-y-1">
@@ -188,72 +278,79 @@ export default function SubcontractorDocumentsPanel() {
       </form>
 
       <div className="erp-card overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              <th className="py-3 px-4">Officer / Agency</th>
-              <th className="py-3 px-4">Type</th>
-              <th className="py-3 px-4">Number</th>
-              <th className="py-3 px-4">Expiry</th>
-              <th className="py-3 px-4">File</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 text-[13px]">
-            {docs.length === 0 ? (
-              <tr><td colSpan={7} className="py-10 text-center text-xs text-slate-500">No subcontractor documents uploaded yet.</td></tr>
-            ) : (
-              docs.map((d) => (
-                <tr key={d.id} className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4">
-                    <div className="font-medium text-slate-900">
-                      {d.subcontractorEmployee.forename} {d.subcontractorEmployee.surname}
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      {d.subcontractorEmployee.subcontractor.companyName}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-slate-700">{d.docType}</td>
-                  <td className="py-3 px-4 font-mono text-xs">{d.docNumber || '—'}</td>
-                  <td className="py-3 px-4 font-mono text-xs">{d.expiryDate ? d.expiryDate.slice(0, 10) : '—'}</td>
-                  <td className="py-3 px-4 text-xs">
-                    {d.filePath ? (
-                      <a
-                        href={`/api/uploads/${d.filePath.split('/').pop()}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
-                      >
-                        <FileText className="w-3.5 h-3.5" /> View
-                      </a>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleVerify(d)}
-                      className={d.verified ? 'erp-pill-active' : 'erp-pill-warning'}
-                    >
-                      {d.verified ? 'Verified' : 'Pending'}
-                    </button>
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(d.id)}
-                      className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-4">Officer / Agency</th>
+                <th className="py-3 px-4">Type</th>
+                <th className="py-3 px-4">Number</th>
+                <th className="py-3 px-4">Expiry</th>
+                <th className="py-3 px-4">File</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-[13px]">
+              {filteredDocs.length === 0 ? (
+                <tr><td colSpan={7} className="py-10 text-center text-xs text-slate-500">No subcontractor documents match the current filters.</td></tr>
+              ) : (
+                filteredDocs.map((d) => {
+                  const badge = getExpiryBadge(d.expiryDate)
+                  return (
+                    <tr key={d.id} className="hover:bg-slate-50/80">
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">
+                          {d.subcontractorEmployee.forename} {d.subcontractorEmployee.surname}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {d.subcontractorEmployee.subcontractor.companyName}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 font-medium">{d.docType}</td>
+                      <td className="py-3 px-4 font-mono text-xs">{d.docNumber || '—'}</td>
+                      <td className="py-3 px-4 font-mono text-xs">
+                        <span className={badge.cls}>{badge.label}</span>
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        {d.filePath ? (
+                          <a
+                            href={`/api/uploads/${d.filePath.split('/').pop()}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-teal-700 hover:underline"
+                          >
+                            <FileText className="w-3.5 h-3.5" /> View
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleVerify(d)}
+                          className={d.verified ? 'erp-pill-active' : 'erp-pill-warning'}
+                        >
+                          {d.verified ? 'Verified' : 'Pending'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(d.id)}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   )

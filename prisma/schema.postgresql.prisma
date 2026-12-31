@@ -276,6 +276,23 @@ model Client {
   sites    Site[]
   shifts   Shift[]
   invoices Invoice[]
+  contacts ClientContact[]
+}
+
+model ClientContact {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String
+  role      String   @default("Operations") // Operations, Billing, Site Manager, Emergency, Director
+  phone     String?
+  email     String?
+  isPrimary Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
 }
 
 model Site {
@@ -300,10 +317,28 @@ model Site {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  shifts Shift[]
-  events Event[]
+  shifts    Shift[]
+  events    Event[]
+  positions SitePosition[]
 
   @@index([clientId, status])
+}
+
+model SitePosition {
+  id              String   @id @default(cuid())
+  siteId          String
+  site            Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  roleName        String   // e.g. Static Guard, Door Supervisor, CCTV Operator
+  requiredCount   Int      @default(1)
+  shiftPattern    String   @default("Day 08:00–20:00")
+  requiredLicence String?  // e.g. SIA Door Supervision
+  payRate         Float    @default(12.5)
+  billRate        Float    @default(18.0)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([siteId])
 }
 
 // ==========================================

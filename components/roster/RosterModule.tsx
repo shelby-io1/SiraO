@@ -18,6 +18,7 @@ import {
   Filter,
   Copy,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   RosterFilterModal,
   RosterCopyModal,
@@ -100,6 +101,21 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
   const [selectedSiteCardId, setSelectedSiteCardId] = useState('')
   const [filterModalOpen, setFilterModalOpen] = useState(false)
   const [copyModalOpen, setCopyModalOpen] = useState(false)
+  const [shiftMode, setShiftMode] = useState<'SAME' | 'DIFFERENT'>('SAME')
+  const [templateRows, setTemplateRows] = useState<
+    {
+      key: string
+      siteId: string
+      employeeId: string
+      shiftDate: string
+      startTime: string
+      endTime: string
+      dutyType: string
+      payableAmount: string
+      billableAmount: string
+      status: string
+    }[]
+  >([])
 
   // Week & Filters
   const getMondayIso = (refDate: Date) => {
@@ -432,7 +448,95 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ employeeId }),
     })
-    if (res.ok) fetchShifts()
+    if (res.ok) {
+      toast.success(employeeId ? 'Officer assigned to shift.' : 'Shift set to unassigned.')
+      fetchShifts()
+    } else {
+      const data = await res.json().catch(() => ({}))
+      const msg = data.error || 'Could not assign officer.'
+      toast.error(msg)
+      setNotice({ type: 'err', text: msg })
+    }
+  }
+
+  const addTemplateRow = (overrides?: Partial<{ startTime: string; endTime: string; offsetDays: number }>) => {
+    const defaultSite = sites.find((s) => s.id === form.siteId) || sites[0]
+    const lastDate = templateRows.length > 0 ? templateRows[templateRows.length - 1].shiftDate : form.startDate
+    const nextDate = overrides?.offsetDays ? addDaysIso(lastDate, overrides.offsetDays) : lastDate
+    setTemplateRows((prev) => [
+      ...prev,
+      {
+        key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        siteId: defaultSite?.id || '',
+        employeeId: '',
+        shiftDate: nextDate,
+        startTime: overrides?.startTime || '08:00',
+        endTime: overrides?.endTime || '20:00',
+        dutyType: 'Static Guarding',
+        payableAmount: String(defaultSite?.defaultPay ?? 12.5),
+        billableAmount: String(defaultSite?.defaultBill ?? 18.0),
+        status: 'Confirmed',
+      },
+    ])
+  }
+
+  const duplicateTemplateRow = (idx: number) => {
+    const src = templateRows[idx]
+    if (!src) return
+    setTemplateRows((prev) => [
+      ...prev,
+      {
+        ...src,
+        key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        shiftDate: addDaysIso(src.shiftDate, 1),
+      },
+    ])
+  }
+
+  const handleCreateBatchTemplate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (templateRows.length === 0) {
+      toast.error('Add at least one shift row to the template.')
+      return
+    }
+    setSaving(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/shifts/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shifts: templateRows.map((r) => ({
+            siteId: r.siteId,
+            employeeId: r.employeeId || null,
+            shiftDate: r.shiftDate,
+            startTime: r.startTime,
+            endTime: r.endTime,
+            dutyType: r.dutyType,
+            payableAmount: Number(r.payableAmount) || 0,
+            billableAmount: Number(r.billableAmount) || 0,
+            status: r.status,
+          })),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        const msg = data.error || 'Failed to create shift batch.'
+        toast.error(msg)
+        setNotice({ type: 'err', text: msg })
+      } else {
+        toast.success(`Created ${data.count} shift(s) from template.`)
+        setNotice({ type: 'ok', text: `Created ${data.count} shift(s) from template builder.` })
+        const firstDate = templateRows[0].shiftDate
+        setDateFrom(getMondayIso(new Date(`${firstDate}T00:00:00.000Z`)))
+        setDateTo(addDaysIso(getMondayIso(new Date(`${firstDate}T00:00:00.000Z`)), 6))
+        setTemplateRows([])
+        setShiftMode('SAME')
+        onSubTabChange('CLIENT_ROSTER')
+      }
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleAssignSubStaff = async (shiftId: string, subcontractorEmployeeId: string) => {
@@ -500,15 +604,40 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
     )
   }, [visibleShifts])
 
-  // 1. ADD SHIFT VIEW
+  // 1. ADD SHIFT VIEW (Same Multiple Shifts & Different Multiple Shifts Template Builder)
   if (activeSubTab === 'ADD_SHIFT') {
     return (
-      <div className="max-w-4xl space-y-5">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Schedule Shift(s)</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Create single or multi-day shifts with automatic employee conflict detection and separate pay/bill rates.
-          </p>
+      <div className="max-w-5xl space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900">Schedule Shift(s)</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Create identical bulk shifts or build a custom multi-row template with automatic overlap &amp; holiday checks.
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setShiftMode('SAME')}
+              className={`px-3 py-1.5 rounded-md font-medium ${
+                shiftMode === 'SAME' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Same Multiple Shifts
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShiftMode('DIFFERENT')
+                if (templateRows.length === 0) addTemplateRow()
+              }}
+              className={`px-3 py-1.5 rounded-md font-medium ${
+                shiftMode === 'DIFFERENT' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Different Multiple Shifts
+            </button>
+          </div>
         </div>
 
         {notice && (
@@ -518,6 +647,198 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
           </div>
         )}
 
+        {shiftMode === 'DIFFERENT' ? (
+          <form onSubmit={handleCreateBatchTemplate} className="erp-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="text-xs text-slate-600 font-medium">
+                Custom Shift Template Builder ({templateRows.length} row{templateRows.length === 1 ? '' : 's'})
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addTemplateRow({ startTime: '08:00', endTime: '20:00', offsetDays: templateRows.length > 0 ? 1 : 0 })}
+                  className="erp-btn-secondary py-1 px-2.5 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" /> + Day Shift (08–20)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addTemplateRow({ startTime: '20:00', endTime: '08:00', offsetDays: templateRows.length > 0 ? 1 : 0 })}
+                  className="erp-btn-secondary py-1 px-2.5 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" /> + Night Shift (20–08)
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs min-w-[820px]">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase text-slate-500">
+                    <th className="py-2 px-2">Date</th>
+                    <th className="py-2 px-2">Start</th>
+                    <th className="py-2 px-2">End</th>
+                    <th className="py-2 px-2">Site</th>
+                    <th className="py-2 px-2">Employee</th>
+                    <th className="py-2 px-2">Duty</th>
+                    <th className="py-2 px-2 w-20">Pay £</th>
+                    <th className="py-2 px-2 w-20">Bill £</th>
+                    <th className="py-2 px-2 text-right">Row</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {templateRows.map((row, idx) => (
+                    <tr key={row.key}>
+                      <td className="py-2 px-1.5">
+                        <input
+                          type="date"
+                          required
+                          value={row.shiftDate}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, shiftDate: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 font-mono border rounded-md"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <input
+                          type="time"
+                          required
+                          value={row.startTime}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, startTime: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 font-mono border rounded-md"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <input
+                          type="time"
+                          required
+                          value={row.endTime}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, endTime: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 font-mono border rounded-md"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <select
+                          required
+                          value={row.siteId}
+                          onChange={(e) => {
+                            const s = sites.find((x) => x.id === e.target.value)
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? {
+                                      ...r,
+                                      siteId: e.target.value,
+                                      payableAmount: s ? String(s.defaultPay) : r.payableAmount,
+                                      billableAmount: s ? String(s.defaultBill) : r.billableAmount,
+                                    }
+                                  : r
+                              )
+                            )
+                          }}
+                          className="h-8 px-1.5 bg-white border rounded-md max-w-[160px]"
+                        >
+                          {sites.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <select
+                          value={row.employeeId}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, employeeId: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 bg-white border rounded-md max-w-[140px]"
+                        >
+                          <option value="">Open</option>
+                          {employees.map((e) => (
+                            <option key={e.id} value={e.id}>{e.forename} {e.surname}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <input
+                          value={row.dutyType}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, dutyType: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-2 border rounded-md w-28"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <input
+                          type="number"
+                          step="0.25"
+                          value={row.payableAmount}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, payableAmount: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 font-mono border rounded-md w-16"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5">
+                        <input
+                          type="number"
+                          step="0.25"
+                          value={row.billableAmount}
+                          onChange={(e) =>
+                            setTemplateRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, billableAmount: e.target.value } : r))
+                            )
+                          }
+                          className="h-8 px-1.5 font-mono border rounded-md w-16"
+                        />
+                      </td>
+                      <td className="py-2 px-1.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => duplicateTemplateRow(idx)}
+                          className="p-1 text-slate-400 hover:text-teal-700"
+                          title="Duplicate (+1 day)"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateRows((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-slate-400 hover:text-red-600"
+                          title="Remove row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button type="button" onClick={() => onSubTabChange('CLIENT_ROSTER')} className="erp-btn-secondary">Cancel</button>
+              <button type="submit" disabled={saving || templateRows.length === 0} className="erp-btn-primary">
+                {saving ? 'Creating...' : `Create ${templateRows.length} Shift(s)`}
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleCreateShifts} className="erp-card p-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-1.5">
@@ -618,6 +939,7 @@ export default function RosterModule({ activeSubTab, onSubTabChange }: RosterMod
             <button type="submit" disabled={saving} className="erp-btn-primary">{saving ? 'Scheduling...' : 'Create Shift(s)'}</button>
           </div>
         </form>
+        )}
       </div>
     )
   }
